@@ -475,7 +475,7 @@
   function detect(img, cam, memory) {
     const { data, width, height } = img, { W, L, R } = TABLE;
     const seenBefore = memory && memory.pixels && memory.view === viewOf(cam, width, height) ? changes(img, memory.view, memory) : null;
-    if (seenBefore && !seenBefore.count) return { ...memory.result, full: false, changed: 0 };
+    if (seenBefore && !seenBefore.count) return { ...memory.result, full: false, changed: 0, streaks: () => [] };
     const quick = !!seenBefore;
     const cloth = quick ? memory.cloth : fitCloth(img, cam);
     if (!cloth) return { balls: [], error: 'Could not find green cloth inside the corners.' };
@@ -657,12 +657,18 @@
       }
       return all > 9 && n / all > 0.55;
     }
+    // The pockets, the foot of the far cushion and all beyond the cloth look like a large
+    // object without anyone standing there.
+    function shaded(i) {
+      const [x, y] = cam.unproject(i % w + x0 + 0.5, ((i / w) | 0) + y0 + 0.5, 0), side = Math.min(x, W - x);
+      return y > L - 110 || side < 0 || y < 0 || (side < 110 && Math.min(y, Math.abs(y - L / 2)) < 110);
+    }
     // True when a good part of the surroundings belongs to a player.
-    function besideBody(p) {
+    function besideBody(p, counts = () => true) {
       let n = 0;
       for (const [a, b] of FAR) {
         const x = Math.floor(p.u + a * p.r), y = Math.floor(p.v + b * p.r);
-        if (x >= 0 && y >= 0 && x < w && y < h && !lip[y * w + x] && Math.max(bulk()[y * w + x], darkBulk()[y * w + x]) > 5 * Math.PI * p.r * p.r) n++;
+        if (x >= 0 && y >= 0 && x < w && y < h && !lip[y * w + x] && counts(y * w + x) && Math.max(bulk()[y * w + x], darkBulk()[y * w + x]) > 5 * Math.PI * p.r * p.r) n++;
       }
       return n / FAR.length > 0.2;
     }
@@ -737,11 +743,17 @@
         }
         for (const p of tops) {
           const q = climb(c, p, occlusion);
-          if (q.score < threshold || surrounded(q)) continue;
+          if (q.score < threshold) continue;
           if ((likeness(q, balls, kind(c)) ?? 1) < 0.15) continue;      // flat colour: a hand or sleeve
           if (PALE.has(c) && brightPart(q) < 0.12) continue;
           const sizes = sample(q).map(i => i < 0 ? 0 : (c === 'black' ? darkBulk() : bulk())[i]).sort((a, b) => a - b);
-          if (sizes[Math.floor(sizes.length * 0.75)] > 2.5 * Math.PI * q.r * q.r) q.score -= 0.25;
+          const size = sizes[Math.floor(sizes.length * 0.75)] / (Math.PI * q.r * q.r);
+          // Blur gives a ball a halo that looks like surroundings, but it stays far smaller than a person.
+          const halo = size < 6 && q.score > 0.7;
+          if (!halo && surrounded(q)) continue;
+          if (size > 2.5) q.score -= halo ? 0.1 : 0.25;
+          // Shadows are black too, and pockets even more so. A real black hardly ever fits badly.
+          if (c === 'black' && q.score < (shaded(Math.floor(q.v) * w + Math.floor(q.u)) ? 0.9 : 0.75)) continue;
           if (q.score < threshold) continue;
           // Another colour (red included) that explains this spot better wins.
           const rival = Math.max(...[...missing, 'red'].filter(o => o !== c).map(o => rate(o, q, occlusion)));
@@ -782,6 +794,8 @@
           const q = place(p.u + a * d, p.v + b * d), s = q ? alike(q) : 0;
           if (s > p.score) p = { ...q, score: s };
         }
+        // The cloth itself shows such a pattern in the shade of a cushion or beside a pocket.
+        if (p.x < R - 5 || p.x > W - R + 5 || (shaded(Math.floor(p.v) * w + Math.floor(p.u)) && (likeness(p, balls, 'luma') ?? 0) < 0.72)) continue;
         if ((best && p.score <= best.score) || clash(p, balls, 2 * R - 9) || surrounded(p, true)) continue;
         let green = 0, n = 0;
         for (const i of sample(p)) {
@@ -819,7 +833,7 @@
     findFaintGreen();
 
     const found = balls.map(b => ({ x: b.x, y: b.y, u: b.u, v: b.v, r: b.r }));
-    const settled = balls.map(b => b.kept ? b : settle(b)).map(({ x, y, u, v, r }) => ({ x, y, u, v, r }));
+    const settled = balls.map(b => b.kept ? b : checked(b, settle(b))).map(({ x, y, u, v, r }) => ({ x, y, u, v, r }));
     balls.forEach((b, i) => Object.assign(b, settled[i]));
     const drop = new Set();
     balls.forEach((a, i) => balls.forEach((b, j) => {
@@ -836,20 +850,35 @@
       balls: balls.map(b => ({ colour: b.colour, x: b.x, y: b.y, score: Math.round(100 * clamp01(b.score)) / 100 })),
       error: null, hue: cloth.hue,
       full: !quick, changed: quick ? seenBefore.count : Infinity,
-      // True when nothing but cloth shows where a ball at (x, y) would be.
-      // A ball has a highlight and a dark underside, even one the colour of the cloth.
-      clear(x, y) {
-        const { even, clean } = this.look(x, y);
-        return even < EVEN && clean > 0.8;
+      // Why a ball is not seen at (x, y). 'clear': plain cloth. 'hidden': a person or a
+      // nearer ball covers it. 'there': its own colour still shows. 'gone': none of these.
+      why(x, y, colour) {
+        const [pu, pv] = cam.project(x, y, R), p = { u: pu - x0, v: pv - y0, x, y, r: cam.ballRadius(x, y) };
+        const at = sample(p).filter(i => i >= 0 && !lip[i]);
+        if (at.length > DISC.length * 0.4) {
+          // A ball has a highlight and a dark underside, even one the colour of the cloth.
+          const mean = at.reduce((a, i) => a + luma[i], 0) / at.length, even = Math.sqrt(at.reduce((a, i) => a + (luma[i] - mean) ** 2, 0) / at.length);
+          if (even < EVEN && at.filter(i => !solid[i] && !dark[i]).length > 0.8 * at.length) return 'clear';
+        }
+        const big = 4 * Math.PI * p.r * p.r;
+        let covered = 0, own = 0, left = 0;
+        for (const i of at) {
+          if (owner[i] < y - R) covered++;
+          else if (!shaded(i) && Math.max(bulk()[i], darkBulk()[i]) > big) covered++;
+          else { left++; if (fit[colour][i] > 0.5) own++; }
+        }
+        if (covered > 0.3 * at.length) return 'hidden';
+        // Along the far cushion and at the pockets, only the surroundings show that a person covers it.
+        if (besideBody(p, i => !shaded(i))) return 'hidden';
+        const light = likeness(p, balls, kind(colour)) ?? 1;
+        // The green can be the colour of the cloth, so its light and shade must tell.
+        if (colour === 'green' && (own > 0.8 * left || Math.min(light, likeness(p, balls, 'body') ?? 0) > 0.5)) return 'there';
+        return left && own > 0.5 * left && light > 0.3 ? 'there' : 'gone';
       },
-      look(x, y) {
-        const [u, v] = cam.project(x, y, R), at = sample({ u: u - x0, v: v - y0, r: cam.ballRadius(x, y) }).filter(i => i >= 0 && !lip[i]);
-        if (at.length <= DISC.length * 0.4) return { even: 1, clean: 0 };
-        const mean = at.reduce((a, i) => a + luma[i], 0) / at.length;
-        return { even: Math.sqrt(at.reduce((a, i) => a + (luma[i] - mean) ** 2, 0) / at.length), clean: at.filter(i => !solid[i] && !dark[i]).length / at.length };
-      },
+      streaks,
     };
     if (memory) {
+      if (!quick) memory.tones = { ...memory.tones, ...tones() };
       if (!quick) memory.pixels = new Uint8ClampedArray(4 * w * h);
       // Parts that did not change keep the old picture, so slow changes are noticed too.
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x += BLOCK) {
@@ -861,8 +890,71 @@
     }
     return result;
 
+    function pixel(i) { return 4 * (((i / w | 0) + y0) * width + i % w + x0); }
+    function clothOf(i, c) { const t = cloth.coef[c], p = bx[i], q = by[i]; return t[0] + t[1] * p + t[2] * q + t[3] * p * p + t[4] * p * q + t[5] * q * q; }
+    // How far a pixel is from the colour of the cloth there, added to `sum`.
+    function offCloth(i, sum) { const k = pixel(i); for (let c = 0; c < 3; c++) sum[c] += data[k + c] - clothOf(i, c); }
+    // Clearly another colour than the cloth, or far darker: not a shadow or compression noise.
+    // With `dim`, merely darker: a black ball smeared over the cloth is no more than that.
+    function foreign(i, dim) {
+      const k = pixel(i), r = data[k], g = data[k + 1], b = data[k + 2], a = clothOf(i, 0), c = clothOf(i, 1), d = clothOf(i, 2);
+      const sum = Math.max(1, r + g + b), all = Math.max(1, a + c + d);
+      if (dim) return sum < 0.75 * all;
+      return sum < 0.5 * all || 2 * Math.hypot(r / sum - a / all, g / sum - c / all, b / sum - d / all) > 0.12;
+    }
+    // What each ball adds to the cloth colour, to know it again when it is blurred.
+    function tones() {
+      const out = {};
+      for (const b of balls) {
+        const sum = out[b.colour] || (out[b.colour] = [0, 0, 0]);
+        for (const i of sample(b)) if (i >= 0 && !lip[i] && owner[i] >= b.y - R) offCloth(i, sum);
+      }
+      return out;
+    }
+    // A fast ball is smeared into a streak in which its colour mixes with the cloth. Finds
+    // changed patches about as wide as a ball that no ball explains, with how well (-1..1)
+    // each colour suits them. Which ball it is, the tracker knows: the one that just left.
+    // A black one looks like a shadow, so it is only looked for when the black has left.
+    function streaks(black) {
+      if (!quick || !memory.tones) return [];
+      return black && memory.tones.black ? [...smears(false), ...smears(true).map(s => ({ ...s, like: s.like.black ? { black: s.like.black } : {} }))] : smears(false);
+    }
+    function smears(dim) {
+      const done = view.seen.fill(0), out = [], queue = view.queue;
+      const loose = i => !plain[i] && !lip[i] && !done[i] && owner[i] === Infinity && seenBefore.dirty[((i / w | 0) >> 2) * bw + (i % w >> 2)] && foreign(i, dim);
+      for (let i = 0; i < w * h; i++) {
+        if (!loose(i)) continue;
+        let end = 1, su = 0, sv = 0, uu = 0, uv = 0, vv = 0;
+        queue[0] = i; done[i] = 1;
+        for (let n = 0; n < end; n++) {
+          const p = queue[n], x = p % w, y = p / w | 0;
+          su += x; sv += y; uu += x * x; uv += x * y; vv += y * y;
+          for (let b = Math.max(0, y - 1); b <= Math.min(h - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(w - 1, x + 1); a++)
+            if (loose(b * w + a)) { done[b * w + a] = 1; queue[end++] = b * w + a; }
+        }
+        const u = su / end, v = sv / end, p = place(u + 0.5, v + 0.5);
+        if (!p || end < 1.8 * p.r * p.r || end > 30 * p.r * p.r || shaded(Math.floor(v) * w + Math.floor(u))) continue;
+        // Spread along and across it: a cue is too thin, an arm too wide, the rim of a ball hollow.
+        const a = uu / end - u * u, b = uv / end - u * v, c = vv / end - v * v, half = Math.sqrt((a - c) ** 2 / 4 + b * b);
+        const along = Math.sqrt((a + c) / 2 + half) / p.r, across = Math.sqrt(Math.max(0, (a + c) / 2 - half)) / p.r;
+        if (across < 0.38 || across > 1 || along > 3 || end < 0.6 * 4 * Math.PI * along * across * p.r * p.r) continue;
+        const mix = [0, 0, 0], like = {};
+        for (let n = 0; n < end; n++) offCloth(queue[n], mix);
+        for (const k in memory.tones) { const t = memory.tones[k]; like[k] = (mix[0] * t[0] + mix[1] * t[1] + mix[2] * t[2]) / (Math.hypot(...mix) * Math.hypot(...t) || 1); }
+        // A small patch may be a slice of a cue, so its colour must match closely.
+        if (end < 4 * p.r * p.r) for (const k in like) if (like[k] < 0.95) delete like[k];
+        out.push({ x: p.x, y: p.y, like });
+      }
+      return out;
+    }
+
     // Final position from the ball's upper outline, which is sharp against the cloth.
     // (The underside blends into its shadow and would drag the centre down.)
+    // A hand or cue against the ball can pass for its outline: the ball's own colour must agree.
+    function checked(b, q) {
+      if (Math.hypot(q.u - b.u, q.v - b.v) < 0.3 * b.r) return q;
+      return score(fit[b.colour], q, false) < score(fit[b.colour], b, false) - 0.1 ? b : q;
+    }
     function settle(b) {
       // A first guess that sits off the ball finds little outline, so try beside it too.
       for (const k of [0, 0.3, 0.6, -0.3]) {

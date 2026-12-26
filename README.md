@@ -1,6 +1,6 @@
 # Snookermap
 
-Turns a snooker broadcast into a 2D table, from a YouTube link as it plays or from a screenshot. No AI model, no dependencies, nothing uploaded.
+Turns a snooker broadcast into a 2D or 3D table, from a YouTube link as it plays or from a screenshot. No AI model, no dependencies, nothing uploaded.
 
 ## From a YouTube link
 
@@ -11,11 +11,21 @@ A web page may not read an embedded YouTube video directly, so the page captures
 
 After a first full look at the table, only the parts of the picture that changed are looked at again, which usually takes well under a tenth of a second. Everything is checked once more when the balls come to rest.
 
-Balls move on the table as they roll on screen, except while the broadcast shows another camera. Close-ups and other cameras are ignored, balls hidden by a player stay where they were last seen (faded), and the positions calibrate themselves whenever a full rack is shown. Keep the tab in front and the pointer off the player, because its controls cover the picture.
+Balls move on the table as they roll on screen, except while the broadcast shows another camera. A ball struck so hard that it is only a smear in the picture is still followed. Close-ups and other cameras are ignored, balls hidden by a player stay where they were last seen (faded), and the positions calibrate themselves whenever a full rack is shown. Keep the tab in front and the pointer off the player, because its controls cover the picture.
 
 The table position is worked out once per video and then stays fixed, because the main camera does not move. If the outline is off, drag its four corners over the video (or focus one and use the arrow keys; Shift moves further). Pausing makes this easier. Corners set by hand are kept until you open another link or choose **Find table again**. If no table is found, choose **Set corners by hand**.
 
 **Show table lines / Hide table lines** turns the table lines and ball rings on or off. The table lines stay until you hide them, even while another camera is showing; only the ball rings go away then. Over a video this needs Chrome or Edge 132 or newer, which can capture the player without the lines on top.
+
+## In 3D
+
+Choose **3D** above the table to stand behind the white, as in a snooker simulator. The balls are the same ones as in 2D and move as they are found in the video.
+
+- Drag to look around, scroll or pinch to zoom, or use the arrow keys and + and -.
+- Click a ball to line it up. After each shot the view turns to face the reds again, or the nearest colour once they are gone.
+- **Whole table** shows it all from the baulk end.
+
+Balls are moved, added and recoloured in 2D. The rails, pockets and lights are drawn from standard sizes, not taken from the video.
 
 ## From a screenshot
 
@@ -31,6 +41,7 @@ Open, drop or paste a full, uncropped frame from the main camera. This also work
 - `src/detect.js` finds the table, using the side cushions, far cushion and baulk line to work out where the near cushion must be, then models the cloth colour, then looks for discs of the size a ball should be at each spot. Clustered reds are fitted together. A green ball the same colour as the cloth is found by its reflection and shading.
 - `src/tracker.js` rejects other camera views and turns many looks at the table into one steady set of balls. `src/worker.js` runs it in the background.
 - `src/video.js` plays the YouTube link and captures the player.
+- `src/table3d.js` draws the table in 3D with WebGL.
 - `src/demo.js` draws synthetic frames for the example button and the test.
 
 ## Calibrating positions

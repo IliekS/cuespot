@@ -1,4 +1,4 @@
-// The page: screenshot with draggable corners on the left, 2D table on the right.
+// The page: screenshot with draggable corners on the left, the table in 2D or 3D on the right.
 (function () {
   'use strict';
   const S = Snooker, { W, L, R, BAULK, D, BLACK, NOSE } = S.TABLE;
@@ -222,6 +222,27 @@
       if (b === state.picked) { tc.beginPath(); tc.arc(u, v, R + 16, 0, 7); tc.lineWidth = 9; tc.strokeStyle = '#fff'; tc.stroke(); }
     }
     tc.globalAlpha = 1;
+    if (view3d) view3d.update(state.balls.map(b => { const [x, y] = glide ? glide(b) : [b.x, b.y]; return { ...b, x, y }; }), state.baulk);
+  }
+
+  // The same balls in 3D. Made the first time it is asked for.
+  let view3d = null;
+  function setView(solid) {
+    if (solid && !view3d) {
+      try { view3d = SnookerTable3D($('table3d')); } catch (e) { console.error(e); }
+      if (!view3d) { $('solid').disabled = true; $('solid').title = 'This browser cannot draw in 3D'; return say('This browser cannot draw the table in 3D. Check that hardware acceleration is on.'); }
+      standAt('cue');
+    }
+    document.body.classList.toggle('in3d', solid);
+    $('flat').setAttribute('aria-pressed', String(!solid)); $('solid').setAttribute('aria-pressed', String(solid));
+    state.picked = state.adding = null;
+    sizeTable(); draw(); drawOverlay();
+    if (view3d) view3d.show(solid);
+  }
+  function standAt(mode) {
+    view3d.setMode(mode);
+    $('behind').setAttribute('aria-pressed', String(mode === 'cue')); $('whole').setAttribute('aria-pressed', String(mode !== 'cue'));
+    $('hint3d').textContent = 'Drag to look around and scroll to zoom.' + (mode === 'cue' ? ' Click a ball to line it up.' : '');
   }
 
   // Between looks at a video, rolling balls glide to where they were last seen.
@@ -405,8 +426,16 @@
   $('lines').onclick = () => setLines(!lines);
   $('spots').onclick = calibrateFromSpots;
   $('unspot').onclick = clearCalibration;
+  $('flat').onclick = () => setView(false);
+  $('solid').onclick = () => setView(true);
+  $('behind').onclick = () => standAt('cue');
+  $('whole').onclick = () => standAt('table');
   $('flip').onclick = () => { state.baulk = state.baulk === 'near' ? 'far' : 'near'; draw(); };
-  $('savePng').onclick = () => { state.picked = null; draw(); table.toBlob(b => save(b, `${state.name}-table.png`)); };
+  $('savePng').onclick = () => {
+    state.picked = null; draw();
+    const done = b => save(b, `${state.name}-table.png`);
+    if (document.body.classList.contains('in3d')) view3d.picture(done); else table.toBlob(done);
+  };
   $('saveJson').onclick = () => {
     // Saved with x from the left cushion and y from the baulk cushion, looking up the table.
     const out = {

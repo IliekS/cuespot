@@ -9,6 +9,8 @@
   const FADE = 900;     // ms: a ball out of sight this long is drawn faded; quick looks miss one now and then
   const LOST = 3000;    // ms: a ball that vanished in motion is picked up again this quickly
   const SURE = 250;     // ms: a ball is accepted or removed once at least two looks this far apart agree
+  const GONE = 600;     // ms: the same, when its place is not plain cloth but nothing hides it either
+  const POTTED = 1500;  // ms: the same, when it rolled at a pocket and out of sight
   const FORGET = 12000; // ms: a ball may stay hidden this long before it is dropped
 
   // True for the main camera behind the table. Close-ups and side views are lopsided.
@@ -39,15 +41,26 @@
     }
     const start = (b, moving) => ({ id: ++ids, colour: b.colour, x: b.x, y: b.y, rest: { x: b.x, y: b.y }, vx: 0, vy: 0, looks: 1, seen: clock, moved: clock, moving, gone: null, hidden: null });
 
+    // True for a ball that was last seen rolling straight at a pocket.
+    function potting(k) {
+      const speed = Math.hypot(k.vx, k.vy);
+      if (!k.moving || !speed) return false;
+      return [0, W].some(x => [0, L / 2, L].some(y => {
+        const dx = x - k.x, dy = y - k.y, on = (dx * k.vx + dy * k.vy) / speed;
+        return on > -R && Math.abs(dx * k.vy - dy * k.vx) / speed < 90;
+      }));
+    }
+
     // Three places in a line, well apart: a ball rolling on, not a hand or a cue.
     function straight(a, b, c) {
       const p = gap(a, b), q = gap(b, c);
       return p > R && q > R && ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (p * q) > 0.97;
     }
 
-    // balls: what was seen. clear(x, y): true if there is plainly nothing but cloth there.
-    // now: time of the picture in ms.
-    function update(balls, clear, now = clock + 1000) {
+    // balls: what was seen. why(x, y, colour): why no such ball was seen there, as
+    // 'clear' (plain cloth), 'gone', 'hidden' (behind something) or 'there' (it shows after all).
+    // now: time of the picture in ms. streaks(black): blurred patches that may be a fast ball.
+    function update(balls, why, now = clock + 1000, streaks = () => []) {
       clock = now;
       const seen = new Set(), used = new Set();
       const match = pairs => {
@@ -57,14 +70,22 @@
       const pair = (list, far) => list.flatMap(b => known.filter(k => k.colour === b.colour && !seen.has(k)).map(k => ({ b, k, d: far(k, b) }))).filter(p => p.d < Infinity);
       match(pair(balls, (k, b) => gap(k, b) < SAME ? gap(k, b) : Infinity));
       // Then balls that left their place, nearest to where they were heading.
-      const left = new Map(known.filter(k => !seen.has(k)).map(k => [k, clear(k.x, k.y)]));
+      const left = new Map(known.filter(k => !seen.has(k)).map(k => [k, why(k.x, k.y, k.colour)]));
       // With all 15 reds in view none can be hidden, so their old places need not be clear.
       const all = balls.filter(b => b.colour === 'red').length >= 15;
       match(pair(balls.filter(b => !used.has(b)), (k, b) => {
         const d = gap(k, b), dt = now - k.seen;
-        if (d > reach(k.seen) || (!left.get(k) && d > 4 * R && !(all && k.colour === 'red'))) return Infinity;
+        if (d > reach(k.seen) || (left.get(k) !== 'clear' && d > 4 * R && !(all && k.colour === 'red'))) return Infinity;
         return Math.hypot(k.x + k.vx * dt - b.x, k.y + k.vy * dt - b.y);
       }));
+
+      // A ball that left its place may be too blurred to be known by itself.
+      const away = known.filter(k => !seen.has(k) && (k.moving || left.get(k) === 'clear' || left.get(k) === 'gone'));
+      if (away.length) match(streaks(away.some(k => k.colour === 'black')).flatMap(b => away.map(k => {
+        const d = gap(k, b), dt = now - k.seen, miss = Math.hypot(k.x + k.vx * dt - b.x, k.y + k.vy * dt - b.y);
+        const far = d < SAME || d > reach(k.seen) || !(b.like[k.colour] > 0.8) || (k.moving ? miss > 0.6 * d + 3 * R : left.get(k) === 'gone' && d > 12 * R);
+        return { b, k, d: far ? Infinity : miss + 1000 * (1 - b.like[k.colour]) };
+      })).filter(p => p.d < Infinity));
 
       lost = lost.filter(k => now - k.seen < LOST);
       const next = [];
@@ -93,9 +114,14 @@
       known = known.filter(k => {
         if (seen.has(k)) return true;
         const drop = () => { lost.push(k); return false; };
-        if (known.some(o => seen.has(o) && gap(o, k) < 1.4 * R)) return drop();   // another ball is there now
-        if (left.has(k) ? left.get(k) : clear(k.x, k.y)) { k.gone ??= now; return now - k.gone < SURE || drop(); }
+        // Another ball is there now. Two that touch may only seem to overlap for a moment.
+        const over = Math.min(...known.map(o => seen.has(o) ? gap(o, k) : Infinity));
+        if (over < R) return drop();
+        const reason = over < 1.4 * R ? 'clear' : left.get(k) || why(k.x, k.y, k.colour);
+        if (reason === 'clear' || reason === 'gone') { k.gone ??= now; return now - k.gone < (reason === 'clear' ? SURE : GONE) || drop(); }
         k.gone = null; k.hidden ??= now;
+        // Rolling into a pocket behind a player, it will not come out again.
+        if (reason === 'hidden' && now - k.seen > POTTED && potting(k)) return drop();
         return now - k.hidden < FORGET;
       });
       const reds = known.filter(k => k.colour === 'red').sort((a, b) => (a.hidden !== null) - (b.hidden !== null) || b.looks - a.looks);
@@ -213,7 +239,8 @@
       const cam = shift ? camera(width, height, shift) : plain;
       const move = (x, y) => cam.unproject(...plain.project(x, y, R), R);
       const { balls, moving } = tracker.update(found.balls.map(q => { const [x, y] = move(q.x, q.y); return { ...q, x, y }; }),
-        (x, y) => found.clear(...plain.unproject(...cam.project(x, y, R), R)), now);
+        (x, y, colour) => found.why(...plain.unproject(...cam.project(x, y, R), R), colour), now,
+        black => found.streaks(black).map(q => { const [x, y] = move(q.x, q.y); return { ...q, x, y }; }));
       rolling = moving;
       last = { balls, baulk, corners: inPixels(corners, width, height), shift, width, height };
       return { main: true, full: found.full, moving, locked, byHand, table: last };

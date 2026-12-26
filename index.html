@@ -41,9 +41,21 @@
     </div>
   </section>
 
-  <section class="map" aria-label="2D table">
+  <section class="map" aria-label="Table">
+    <div class="row views">
+      <div class="pair" role="group" aria-label="Table view">
+        <button id="flat" aria-pressed="true">2D</button>
+        <button id="solid" aria-pressed="false">3D</button>
+      </div>
+      <div class="pair" id="stand" role="group" aria-label="Where to stand">
+        <button id="behind" aria-pressed="true">Behind the white</button>
+        <button id="whole" aria-pressed="false">Whole table</button>
+      </div>
+    </div>
     <canvas id="table"></canvas>
+    <canvas id="table3d" tabindex="0" aria-label="The table in 3D. Arrow keys turn the view, plus and minus zoom."></canvas>
     <div class="tools">
+      <p id="hint3d"></p>
       <p id="faded">Faded balls are hidden right now and drawn where they were last seen.</p>
       <div id="palette" role="group" aria-label="Ball colour"></div>
       <p id="hint">Drag a ball to move it. Pick a colour to add a ball.</p>
@@ -68,6 +80,7 @@
 <script src="src/camera.js"></script>
 <script src="src/detect.js"></script>
 <script src="src/demo.js"></script>
+<script src="src/table3d.js"></script>
 <script src="src/app.js"></script>
 <script src="src/video.js"></script>
 </body>
