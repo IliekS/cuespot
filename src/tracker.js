@@ -23,13 +23,15 @@
   }
 
   function createTracker() {
-    let known = [], fresh = [], lost = [], clock = 0, ids = 0;
+    let known = [], fresh = [], lost = [], clock = 0, ids = 0, halted = false;
     const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     // Furthest a ball can have rolled since it was last seen.
     const reach = since => SAME + Math.min(1500, SPEED * Math.max(0, clock - since));
 
     function follow(k, b) {
       const dt = clock - k.seen;
+      // Half behind something, or in a picture that stands still, what is already known is better.
+      if ((b.part || (halted && !k.moving)) && gap(k, b) < 1.6 * R) { k.seen = clock; k.gone = k.hidden = null; return; }
       if (gap(k.rest, b) > JITTER) {
         if (dt > 0) { k.vx = (b.x - k.x) / dt; k.vy = (b.y - k.y) / dt; }
         k.rest = { x: b.x, y: b.y }; k.moved = clock; k.moving = true; k.looks = 1;
@@ -58,10 +60,13 @@
     }
 
     // balls: what was seen. why(x, y, colour): why no such ball was seen there, as
-    // 'clear' (plain cloth), 'gone', 'hidden' (behind something) or 'there' (it shows after all).
+    // 'clear' (plain cloth), 'gone', 'hidden' (behind something), 'covered' (by a button
+    // laid over the picture) or 'there' (it shows after all).
     // now: time of the picture in ms. streaks(black): blurred patches that may be a fast ball.
-    function update(balls, why, now = clock + 1000, streaks = () => []) {
-      clock = now;
+    // paused: the video stands still, so a ball out of sight cannot have gone anywhere.
+    function update(balls, why, now = clock + 1000, streaks = () => [], paused = false) {
+      const passed = now - clock;
+      clock = now; halted = paused;
       const seen = new Set(), used = new Set();
       const match = pairs => {
         for (const { b, k } of pairs.sort((p, q) => p.d - q.d)) if (!seen.has(k) && !used.has(b)) { seen.add(k); used.add(b); follow(k, b); }
@@ -99,6 +104,10 @@
         if (gap(f.from, b) > SAME / 2) { f.from = b; f.since = now; }
         // A struck white is followed at once, though the cue now covers the place it left.
         const old = b.colour === 'red' ? null : known.find(k => k.colour === b.colour);
+        // In a paused picture the ball is still where it was, unless plain cloth shows there.
+        if (paused && old && !old.moving && (left.get(old) || why(old.x, old.y, old.colour)) !== 'clear') continue;
+        // Nor can one lying elsewhere be the ball under a button: that would have been seen rolling.
+        if (old && left.get(old) === 'covered' && now - f.since >= SURE) continue;
         const shot = was && old && straight(was.last || old, was, b);
         if (was) was.last = null;
         if (now - f.since < SURE && !shot && !(back && f.looks > 1) && !(b.colour !== 'red' && f.looks > 3 && now - f.first >= SURE)) { next.push(f); continue; }
@@ -119,7 +128,10 @@
         if (over < R) return drop();
         const reason = over < 1.4 * R ? 'clear' : left.get(k) || why(k.x, k.y, k.colour);
         if (reason === 'clear' || reason === 'gone') { k.gone ??= now; return now - k.gone < (reason === 'clear' ? SURE : GONE) || drop(); }
-        k.gone = null; k.hidden ??= now;
+        k.gone = null;
+        if (reason === 'covered') { k.seen = now; k.hidden = null; return true; }
+        k.hidden ??= now;
+        if (paused) { k.seen += passed; k.hidden += passed; return true; }
         // Rolling into a pocket behind a player, it will not come out again.
         if (reason === 'hidden' && now - k.seen > POTTED && potting(k)) return drop();
         return now - k.hidden < FORGET;
@@ -210,9 +222,10 @@
       return true;
     }
 
-    // now: time of the picture in ms.
-    function look(img, now = clock + 1000) {
+    // now: time of the picture in ms. paused: the video is known to stand still.
+    function look(img, now = clock + 1000, paused = false) {
       clock = now;
+      img = S.liftButton(img);
       const { width, height } = img, other = () => ({ main: false, locked, byHand, table: last });
       const settled = locked;
       if (!(locked ? matches(img) : sight(img, now))) return other();
@@ -240,7 +253,7 @@
       const move = (x, y) => cam.unproject(...plain.project(x, y, R), R);
       const { balls, moving } = tracker.update(found.balls.map(q => { const [x, y] = move(q.x, q.y); return { ...q, x, y }; }),
         (x, y, colour) => found.why(...plain.unproject(...cam.project(x, y, R), R), colour), now,
-        black => found.streaks(black).map(q => { const [x, y] = move(q.x, q.y); return { ...q, x, y }; }));
+        black => found.streaks(black).map(q => { const [x, y] = move(q.x, q.y); return { ...q, x, y }; }), paused);
       rolling = moving;
       last = { balls, baulk, corners: inPixels(corners, width, height), shift, width, height };
       return { main: true, full: found.full, moving, locked, byHand, table: last };

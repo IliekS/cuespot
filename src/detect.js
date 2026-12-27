@@ -423,7 +423,7 @@
     const w = x1 - x0, h = y1 - y0;
     g = { x0, y0, w, h };
     if (w >= 40 && h >= 40) {
-      const n = w * h, lip = g.lip = new Uint8Array(n), bx = g.bx = new Float64Array(n), by = g.by = new Float64Array(n);
+      const n = w * h, lip = g.rail = new Uint8Array(n), bx = g.bx = new Float64Array(n), by = g.by = new Float64Array(n);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = y * w + x, [tx, ty] = cam.unproject(x + x0 + 0.5, y + y0 + 0.5, 0);
         // The near cushion stands in front of balls that touch it and hides their lower part.
@@ -432,6 +432,7 @@
       }
       // Working space, used again for every picture.
       g.fit = {};
+      g.lip = lip.slice();       // the rail, and whatever else hides the table in this picture
       for (const c of [...COLOURS, 'red']) g.fit[c] = new Float32Array(n);
       for (const k of ['glare', 'solid', 'dark', 'bright', 'raw', 'core', 'red', 'seen', 'cover']) g[k] = new Uint8Array(n);
       for (const k of ['under', 'luma', 'shine', 'owner']) g[k] = new Float32Array(n);
@@ -461,6 +462,12 @@
     if (Math.abs(tint) > 2.5 * bw * bh) return null;
     return count > 0.35 * bw * bh ? null : { dirty, bw, bh, count };
   }
+  // Covered pixels are treated like those behind the near cushion: they say nothing.
+  function cover({ x0, y0, w, h, rail, lip }, { covered, width }) {
+    if (!lip) return;
+    lip.set(rail);
+    if (covered) for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (covered[(y + y0) * width + x + x0]) lip[i] = 1;
+  }
   function widen({ dirty, bw, bh }, by) {
     const out = new Uint8Array(bw * bh);
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
@@ -472,8 +479,10 @@
 
   // memory: an object kept between looks at one video. With it, only the parts of the
   // picture that changed are looked at; set memory.pixels to null to look at everything.
+  // img.covered: marks pixels where something laid over the picture hides everything.
   function detect(img, cam, memory) {
-    const { data, width, height } = img, { W, L, R } = TABLE;
+    const { data, width, height, covered } = img, { W, L, R } = TABLE;
+    cover(viewOf(cam, width, height), img);
     const seenBefore = memory && memory.pixels && memory.view === viewOf(cam, width, height) ? changes(img, memory.view, memory) : null;
     if (seenBefore && !seenBefore.count) return { ...memory.result, full: false, changed: 0, streaks: () => [] };
     const quick = !!seenBefore;
@@ -514,6 +523,7 @@
         for (let c = 0; c < 8; c++) maps8[c][i] = 0;
       }
       const k = 4 * ((y + y0) * width + x + x0);
+      if (covered && covered[k >> 2]) { plain[i] = 1; dark[i] = under[i] = luma[i] = shine[i] = 0; continue; }
       const r = data[k], g = data[k + 1], b = data[k + 2], p = bx[i], q = by[i], pp = p * p, pq = p * q, qq = q * q;
       const cr = r0 + r1 * p + r2 * q + r3 * pp + r4 * pq + r5 * qq, cg = g0 + g1 * p + g2 * q + g3 * pp + g4 * pq + g5 * qq, cb = b0 + b1 * p + b2 * q + b3 * pp + b4 * pq + b5 * qq;
       const ref = Math.max(20, cr, cg, cb), max = Math.max(r, g, b), v = max / ref;
@@ -602,17 +612,17 @@
 
     // Fraction of the visible disc that fits, less the same colour spilling outside it.
     function score(m, p, occlusion) {
-      let sum = 0, n = 0, out = 0, ringN = 0;
+      let sum = 0, n = 0, out = 0, ringN = 0, veiled = false;
       const { u, v, r, y: far } = p;
       for (let k = 0; k < DN; k++) {
         const x = Math.floor(u + DX[k] * r), y = Math.floor(v + DY[k] * r);
         if (x < 0 || y < 0 || x >= w || y >= h) continue;
         const i = y * w + x;
-        if (lip[i] || (occlusion && owner[i] < far)) continue;
+        if (lip[i] || (occlusion && owner[i] < far)) { if (!view.rail[i] && lip[i]) veiled = true; continue; }
         sum += DY[k] > LIT && under[i] > m[i] ? under[i] : m[i]; n++;
       }
       const seen = n / DN;
-      if (seen < 0.4) return 0;
+      if (seen < (veiled ? 0.3 : 0.4)) return 0;
       for (let k = 0; k < RING.length; k++) {
         const a = RING[k][0], b = RING[k][1];
         if (b > LIT) continue;                 // the ball's own shadow lies below it
@@ -746,6 +756,8 @@
           if (q.score < threshold) continue;
           if ((likeness(q, balls, kind(c)) ?? 1) < 0.15) continue;      // flat colour: a hand or sleeve
           if (PALE.has(c) && brightPart(q) < 0.12) continue;
+          // Beside something laid over the picture, its colour bleeds into the cloth.
+          if (c === 'green' && coveredPart(q) > 0 && (likeness(q, balls, kind(c)) ?? 0) < 0.6) continue;
           const sizes = sample(q).map(i => i < 0 ? 0 : (c === 'black' ? darkBulk() : bulk())[i]).sort((a, b) => a - b);
           const size = sizes[Math.floor(sizes.length * 0.75)] / (Math.PI * q.r * q.r);
           // Blur gives a ball a halo that looks like surroundings, but it stays far smaller than a person.
@@ -784,7 +796,7 @@
       for (let v = 0; v < h; v += step) for (let u = 0; u < w; u += step) {
         if (shine[v * w + u] < 0.35 || !isFresh(u, v) || lip[v * w + u] || owner[v * w + u] < Infinity) continue;
         const p = place(u + 0.5 - peak[0] * mid, v + 0.5 - peak[1] * mid);
-        if (!p || clash(p, balls, 2 * R - 9)) continue;
+        if (!p || clash(p, balls, 2 * R - 9) || coveredPart(p) > 0) continue;
         const s = alike(p);
         if (s > 0.5) tops.push({ ...p, score: s });
       }
@@ -847,19 +859,21 @@
     }));
     for (const b of drop) balls.splice(balls.indexOf(b), 1);
     const result = {
-      balls: balls.map(b => ({ colour: b.colour, x: b.x, y: b.y, score: Math.round(100 * clamp01(b.score)) / 100 })),
+      // part: some of it is covered, so its place is less exact.
+      balls: balls.map(b => ({ colour: b.colour, x: b.x, y: b.y, score: Math.round(100 * clamp01(b.score)) / 100, part: coveredPart(b) > 0.05 })),
       error: null, hue: cloth.hue,
       full: !quick, changed: quick ? seenBefore.count : Infinity,
       // Why a ball is not seen at (x, y). 'clear': plain cloth. 'hidden': a person or a
-      // nearer ball covers it. 'there': its own colour still shows. 'gone': none of these.
+      // nearer ball hides it. 'covered': something laid over the picture does. 'there': its own colour still shows. 'gone': none of these.
       why(x, y, colour) {
         const [pu, pv] = cam.project(x, y, R), p = { u: pu - x0, v: pv - y0, x, y, r: cam.ballRadius(x, y) };
-        const at = sample(p).filter(i => i >= 0 && !lip[i]);
-        if (at.length > DISC.length * 0.4) {
+        const at = sample(p).filter(i => i >= 0 && !lip[i]), veiled = coveredPart(p);
+        if (at.length > DISC.length * (veiled ? 0.5 : 0.4)) {
           // A ball has a highlight and a dark underside, even one the colour of the cloth.
           const mean = at.reduce((a, i) => a + luma[i], 0) / at.length, even = Math.sqrt(at.reduce((a, i) => a + (luma[i] - mean) ** 2, 0) / at.length);
           if (even < EVEN && at.filter(i => !solid[i] && !dark[i]).length > 0.8 * at.length) return 'clear';
         }
+        if (veiled > 0.2) return 'covered';
         const big = 4 * Math.PI * p.r * p.r;
         let covered = 0, own = 0, left = 0;
         for (const i of at) {
@@ -890,6 +904,7 @@
     }
     return result;
 
+    function coveredPart(p) { return covered ? sample(p).filter(i => i >= 0 && covered[pixel(i) >> 2]).length / DISC.length : 0; }
     function pixel(i) { return 4 * (((i / w | 0) + y0) * width + i % w + x0); }
     function clothOf(i, c) { const t = cloth.coef[c], p = bx[i], q = by[i]; return t[0] + t[1] * p + t[2] * q + t[3] * p * p + t[4] * p * q + t[5] * q * q; }
     // How far a pixel is from the colour of the cloth there, added to `sum`.
@@ -977,6 +992,7 @@
         const [tx, ty] = cam.unproject(x + x0, y + y0, 0), a = Math.min(0.5, Math.max(-0.5, tx / W - 0.5)), b = Math.min(0.5, Math.max(-0.5, ty / L - 0.5));
         return cloth.coef.map(k => k[0] + k[1] * a + k[2] * b + k[3] * a * a + k[4] * a * b + k[5] * b * b);
       };
+      const veil = (x, y) => covered && covered[Math.floor(y + y0) * width + Math.floor(x + x0)];
       let p = start;
       for (let round = 0; round < 3; round++) {
         const edge = [], rays = [];
@@ -985,6 +1001,7 @@
           const [ox, oy] = [p.u + dx * p.r * 1.7, p.v + dy * p.r * 1.7];
           if (balls.some(o => o !== b && Math.hypot(o.u - p.u - dx * p.r, o.v - p.v - dy * p.r) < o.r * 1.35)) continue;
           const bg = clothAt(ox, oy), gap = (x, y) => { at(x, y); const a = q0 - bg[0], b = q1 - bg[1], c = q2 - bg[2]; return Math.sqrt(a * a + b * b + c * c); };
+          if ([0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2].some(t => veil(p.u + dx * p.r * t, p.v + dy * p.r * t))) continue;
           const outside = gap(ox, oy), prof = [];
           for (let t = 0.6; t <= 1.5; t += 0.05) prof.push(gap(p.u + dx * p.r * t, p.v + dy * p.r * t));
           let white = 0;

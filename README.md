@@ -11,7 +11,9 @@ A web page may not read an embedded YouTube video directly, so the page captures
 
 After a first full look at the table, only the parts of the picture that changed are looked at again, which usually takes well under a tenth of a second. Everything is checked once more when the balls come to rest.
 
-Balls move on the table as they roll on screen, except while the broadcast shows another camera. A ball struck so hard that it is only a smear in the picture is still followed. Close-ups and other cameras are ignored, balls hidden by a player stay where they were last seen (faded), and the positions calibrate themselves whenever a full rack is shown. Keep the tab in front and the pointer off the player, because its controls cover the picture.
+Balls move on the table as they roll on screen, except while the broadcast shows another camera. A ball struck so hard that it is only a smear in the picture is still followed. Close-ups and other cameras are ignored, balls hidden by a player stay where they were last seen (faded), and the positions calibrate themselves whenever a full rack is shown. Keep the tab in front.
+
+Use the **Pause** button below the video, or the space bar: YouTube then leaves its big play button off the picture, as long as the pointer is not over the player. When you pause by clicking the video, YouTube's play button and progress bar are recognised at whatever size they have and are not taken for balls. Everything they leave visible is still read, also through the button's dark disc, and a ball behind them keeps its last position. If you jump to another moment while paused, a ball right behind the button's symbol may stay at its old place until you play on.
 
 The table position is worked out once per video and then stays fixed, because the main camera does not move. If the outline is off, drag its four corners over the video (or focus one and use the arrow keys; Shift moves further). Pausing makes this easier. Corners set by hand are kept until you open another link or choose **Find table again**. If no table is found, choose **Set corners by hand**.
 
@@ -39,6 +41,7 @@ Open, drop or paste a full, uncropped frame from the main camera. This also work
 
 - `src/camera.js` works out the camera from the corners and the known table size, and places each ball at its real height above the cloth.
 - `src/detect.js` finds the table, using the side cushions, far cushion and baulk line to work out where the near cushion must be, then models the cloth colour, then looks for discs of the size a ball should be at each spot. Clustered reds are fitted together. A green ball the same colour as the cloth is found by its reflection and shading.
+- `src/button.js` takes YouTube's play or pause button and progress bar off the picture as far as possible, and marks what they hide.
 - `src/tracker.js` rejects other camera views and turns many looks at the table into one steady set of balls. `src/worker.js` runs it in the background.
 - `src/video.js` plays the YouTube link and captures the player.
 - `src/table3d.js` draws the table in 3D with WebGL.

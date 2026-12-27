@@ -8,8 +8,9 @@
   const STILL = 2000;   // ms without any change before a picture counts as paused
   const IDLE = 500;     // ms between looks at a paused picture, once the table has been placed
   const HOW = 'Pause on the main camera view, then drag the four corners to where the cushion edges meet.';
+  const SEEK = 3000;    // ms after jumping to another moment while paused, in which balls may have gone
   const CUT = 30;       // average brightness change (0-255) that means another camera
-  let stream = null, worker = null, session = 0, embedError = false, captionsOff = false;
+  let stream = null, worker = null, session = 0, embedError = false, captionsOff = false, paused = false, moment = 0, jumped = -Infinity;
   let hand = null, rev = 0, nudge = null;   // corners set by hand for this video, as fractions of the picture
 
   // Video id and start time from any usual form of YouTube link, or null.
@@ -32,15 +33,21 @@
     f.src = `https://www.youtube.com/embed/${id}?autoplay=1&playsinline=1&rel=0&fs=0&enablejsapi=1&start=${start}&origin=${encodeURIComponent(location.origin)}`;
     f.title = 'YouTube video'; f.allow = 'autoplay; encrypted-media'; f.referrerPolicy = 'strict-origin-when-cross-origin';
     f.onload = () => f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), 'https://www.youtube.com');
-    embedError = captionsOff = false;
+    embedError = captionsOff = paused = false;
     $('player').replaceChildren(f);
   }
 
   addEventListener('message', e => {
     if (e.origin !== 'https://www.youtube.com' || typeof e.data !== 'string') return;
     let m; try { m = JSON.parse(e.data); } catch { return; }
+    const now = m.event === 'onStateChange' ? m.info : m.info && m.info.playerState;
+    if (typeof now === 'number') { paused = now === 2; $('pause').hidden = false; $('pause').textContent = now === 1 || now === 3 ? 'Pause' : 'Play'; }
+    if (m.info && typeof m.info.currentTime === 'number') {
+      if (paused && Math.abs(m.info.currentTime - moment) > 0.5) jumped = performance.now();
+      moment = m.info.currentTime;
+    }
     // Captions would cover the near end of the table. They only load once it plays.
-    if (!captionsOff && ((m.event === 'onStateChange' && m.info === 1) || (m.info && m.info.playerState === 1))) {
+    if (!captionsOff && now === 1) {
       captionsOff = true;
       const f = $('player').firstChild, off = () => f.isConnected && f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'unloadModule', args: ['captions'] }), 'https://www.youtube.com');
       off(); setTimeout(off, 1500);
@@ -49,6 +56,18 @@
     embedError = true;
     app.say(m.info === 101 || m.info === 150 ? 'The owner of this video does not allow it to play on other sites. Try another upload of the match.'
       : 'YouTube could not play this video. Check the link.');
+  });
+
+  // Pausing from outside the player keeps YouTube's own button off the table, unless its
+  // controls were showing already.
+  function toggle() {
+    const f = $('player').firstChild;
+    if (f) f.contentWindow.postMessage(JSON.stringify({ event: 'command', func: $('pause').textContent === 'Pause' ? 'pauseVideo' : 'playVideo', args: [] }), 'https://www.youtube.com');
+  }
+  $('pause').onclick = toggle;
+  addEventListener('keydown', e => {
+    if (e.key !== ' ' || $('pause').hidden || e.target.closest('input, button, select, textarea')) return;
+    e.preventDefault(); toggle();
   });
 
   // Must be called straight from a click or key press, or the browser refuses.
@@ -86,7 +105,8 @@
     const tiny = document.createElement('canvas'), tg = tiny.getContext('2d', { willReadFrequently: true });
     tiny.width = 96; tiny.height = 54;
     v.muted = true; v.srcObject = s; v.play();
-    worker = new Worker('src/worker.js');
+    // Browsers keep old copies of worker files even when the page is reloaded.
+    worker = new Worker('src/worker.js?' + Date.now());
     worker.onerror = e => app.say('The table finder stopped: ' + e.message);
     let before = null, still = 0, last = 0, fixed = false, id = 0, asked = null, shown = null;
     nudge = () => { before = null; still = 0; worker.postMessage({ corners: hand, rev: ++rev }); };
@@ -117,7 +137,7 @@
       g.drawImage(v, 0, 0, w, h);
       asked = now; last = time;
       const pixels = g.getImageData(0, 0, w, h).data.buffer;
-      worker.postMessage({ id: ++id, time, pixels, width: w, height: h }, [pixels]);
+      worker.postMessage({ id: ++id, time, pixels, width: w, height: h, paused: paused && time - jumped > SEEK }, [pixels]);
     };
     worker.onmessage = ({ data }) => {
       if (!active()) return;
@@ -140,7 +160,7 @@
     if (!table.balls.length) return 'Reading the table…';
     const reds = table.balls.filter(b => b.colour === 'red').length, count = `${reds} ${reds === 1 ? 'red' : 'reds'}, ${table.balls.length - reds} other balls.`;
     const exact = table.shift ? ' Calibrated from a full rack.' : ' Positions get more exact once a full rack has been shown.';
-    return (main ? moving ? 'Balls moving. ' : 'Up to date. ' : 'Another camera is on, so the last table is kept. ') + count + exact;
+    return (main ? paused ? 'Paused. ' : moving ? 'Balls moving. ' : 'Up to date. ' : 'Another camera is on, so the last table is kept. ') + count + exact;
   }
 
   function stop() {
@@ -149,7 +169,7 @@
     if (stream) { const s = stream; stream = null; s.getTracks().forEach(t => t.stop()); }
     if (worker) { worker.terminate(); worker = null; }
   }
-  function close() { stop(); $('player').replaceChildren(); $('map').hidden = true; }
+  function close() { stop(); $('player').replaceChildren(); $('map').hidden = $('pause').hidden = true; }
 
   $('link').onsubmit = e => {
     e.preventDefault();

@@ -1,6 +1,6 @@
 // Run with: node test/video.js
 // Checks how frames in a row are turned into one steady table.
-require('../src/camera.js'); require('../src/detect.js'); require('../src/tracker.js');
+require('../src/camera.js'); require('../src/button.js'); require('../src/detect.js'); require('../src/tracker.js');
 const fs = require('fs'), path = require('path'), S = globalThis.Snooker, { W, L, R } = S.TABLE;
 let failed = 0;
 const check = (ok, text) => { console.log((ok ? 'ok      ' : 'FAILED  ') + text); if (!ok) failed++; };
@@ -193,5 +193,40 @@ check(corners.every(c => c[1]), `all ${names.length} main camera stills are acce
     }
     check(looks > 1 && found === looks, `a fast, smeared ${colour} is followed (${found} of ${looks} looks)`);
   }
+}
+// YouTube's pause screen: a play button and a progress bar over the picture, whose share of
+// it depends on the window. Nothing on the table may change, whatever the size.
+{
+  const draw = (pic, r, play) => {
+    const { width: w, height: h } = pic, data = pic.data.slice(), k = r / 28, bar = h - 74 * k, knob = 0.45 * w;
+    const paint = (x, y, colour, much) => { for (let c = 0; c < 3; c++) { const i = 4 * (y * w + x) + c; data[i] += (colour[c] - data[i]) * much; } };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const u = (x + 0.5 - w / 2) / r, v = (y + 0.5 - h / 2) / r, d = Math.hypot(u, v) * r;
+      if (d < r + 1) paint(x, y, [0, 0, 0], 0.3 * Math.min(1, (r + 1 - d) / 2));
+      if (play ? u > -0.36 && Math.abs(v) < 0.585 * (0.46 - u) : Math.abs(v) < 0.48 && Math.abs(u) > 0.13 && Math.abs(u) < 0.36) paint(x, y, [255, 255, 255], 1);
+      if (Math.hypot(x - knob, y - bar) < 6 * k || (Math.abs(y - bar) < 2 * k && x > 26 * k && x < knob)) paint(x, y, [255, 0, 51], 1);
+      else if (Math.abs(y - bar) < 2 * k && x >= knob && x < w - 26 * k) paint(x, y, [255, 255, 255], 0.4);
+    }
+    return { width: w, height: h, data };
+  };
+  for (const name of ['wuhanfinal-b', 'worlds2026-a']) for (const css of [500, 900, 1700]) {
+    const pic = still(name), r = 28 * pic.width / css, w = S.createWatcher();
+    check(!S.liftButton(pic).button, `${name}: no button is seen where there is none`);
+    let now = 0, a, b;
+    for (let i = 0; i < 4; i++) a = w.look(pic, now += 400).table.balls;
+    const paused = draw(pic, r, true), playing = draw(pic, r, false), found = S.liftButton(paused).button;
+    check(found && Math.abs(found.r / r - 1) < 0.08, `a player ${css} wide: the play button is found and measured`);
+    for (let i = 0; i < 30; i++) b = w.look(paused, now += 500, true).table.balls;
+    const same = () => a.length === b.length && a.every(p => b.some(q => p.colour === q.colour && !q.hidden && Math.hypot(p.x - q.x, p.y - q.y) < 12));
+    check(same(), `paused for 15 s, all ${a.length} balls stay where they were (${b.length} now)`);
+    for (let i = 0; i < 6; i++) b = w.look(playing, now += 500).table.balls;
+    check(same(), `and while the pause button fades after playing on (${b.length} now)`);
+  }
+  // A ball behind someone is not forgotten either, however long the pause.
+  const t = S.createTracker(), ball = [{ colour: 'blue', x: 889, y: 1784 }];
+  let now = 0;
+  for (let i = 0; i < 4; i++) t.update(ball, () => 'hidden', now += 200);
+  for (let i = 0; i < 60; i++) t.update([], () => 'hidden', now += 500, () => [], true);
+  check(t.update([], () => 'hidden', now += 100).balls.length === 1, 'a hidden ball outlasts a long pause');
 }
 process.exitCode = failed ? 1 : 0;
