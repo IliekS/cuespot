@@ -21,7 +21,7 @@ The table position is worked out once per video and then stays fixed, because th
 
 ## In 3D
 
-Choose **3D** above the table to stand behind the white, as in a snooker simulator. The balls are the same ones as in 2D and move as they are found in the video.
+Choose **3D** above the table to stand behind the white, as in a snooker simulator. The balls are the same ones as in 2D and move as they are found in the video. The view stays put while the white rolls, and moves behind it once it has lain still for a second and a half.
 
 - Drag to look around, scroll or pinch to zoom, or use the arrow keys and + and -.
 - Click a ball to line it up. After each shot the view turns to face the reds again, or the nearest colour once they are gone.

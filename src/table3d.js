@@ -291,6 +291,8 @@
     canvas.addEventListener('webglcontextrestored', () => { build(); broken = false; wake(); });
 
     let balls = [], baulk = 'near', shown = false, mode = 'cue', asked = 0, before = 0;
+    const REST = 1500;           // ms the white must lie still before the camera goes to it
+    let waiting = 0, spot = null, fresh = true;   // timer, where the white was last seen to stop, go there at once
     let rolled = true;           // the white has moved, so face the balls again once it stops
     // cam is where the camera is now, goal where it glides to.
     const goal = { x: W / 2, y: L / 2, yaw: Math.PI / 2, pitch: 0.27, dist: 850, ahead: 1.1 }, cam = { ...goal };
@@ -306,16 +308,26 @@
     }
     function setMode(next) {
       mode = next;
-      if (mode === 'cue') { Object.assign(goal, { pitch: 0.27, dist: 850, ahead: 1.1 }); rolled = true; follow(); }
+      if (mode === 'cue') { Object.assign(goal, { pitch: 0.27, dist: 850, ahead: 1.1 }); rolled = fresh = true; follow(); }
       else Object.assign(goal, { x: W / 2, y: L / 2, yaw: baulk === 'near' ? Math.PI / 2 : -Math.PI / 2, pitch: 0.68, dist: 4900, ahead: -0.18 });
       wake();
     }
+    // The camera holds still while the white rolls, and only walks after it once the white
+    // has rested for a while.
     function follow() {
       if (mode !== 'cue') return;
       const w = white();
-      if (!w) return;
+      if (!w) { clearTimeout(waiting); waiting = 0; spot = null; if (!balls.length) fresh = true; return; }
+      if (fresh) { fresh = false; clearTimeout(waiting); waiting = 0; stand(w); if (!w.moving) return; }
+      if (w.moving || !spot || Math.hypot(w.x - spot.x, w.y - spot.y) > 15) {
+        spot = { x: w.x, y: w.y };
+        clearTimeout(waiting);
+        waiting = setTimeout(() => { waiting = 0; const now = white(); if (mode === 'cue' && now && !now.moving) { stand(now); wake(); } }, REST);
+      } else if (!waiting) stand(w);   // the same place, measured a little better
+    }
+    function stand(w) {
       if (Math.hypot(w.x - goal.x, w.y - goal.y) > 40) rolled = true;
-      goal.x = w.x; goal.y = w.y;
+      goal.x = w.x; goal.y = w.y; spot = { x: w.x, y: w.y };
       if (rolled && !w.moving) { rolled = false; faceBalls(); }
     }
 
@@ -407,7 +419,7 @@
       setMode,
       // The picture is only there right after drawing it.
       picture(done) { draw(); canvas.toBlob(done); },
-      show(on) { if (on && !shown) { shown = true; follow(); Object.assign(cam, goal); wake(); } else shown = on; },
+      show(on) { if (on && !shown) { shown = fresh = true; follow(); Object.assign(cam, goal); wake(); } else shown = on; },
       // list: balls with x, y, colour, moving and hidden.
       update(list, end) {
         const swap = end !== baulk;
