@@ -46,6 +46,7 @@ Open, drop or paste a full, uncropped frame from the main camera. This also work
 - `src/button.js` takes YouTube's play or pause button and progress bar off the picture as far as possible, and marks what they hide.
 - `src/tracker.js` rejects other camera views and turns many looks at the table into one steady set of balls. `src/worker.js` runs it in the background.
 - `src/video.js` plays the YouTube link and captures the player.
+- `src/motion.js` makes the balls roll steadily between looks. The table is shown a fraction of a second after the video, so that there is nearly always a later look to move towards.
 - `src/table3d.js` draws the table in 3D with WebGL. The table is modelled on the Strachan ones used at tournaments.
 - `src/demo.js` draws synthetic frames for the example button and the test.
 
@@ -63,6 +64,7 @@ Clear it before switching to another broadcast.
 - `node test/table.js` checks that the table is found in the same place in small or dark pictures and when a player or caption covers part of it.
 - `node test/calibration.js` calibrates on one still and measures how far colours are from their spots in others from the same broadcast.
 - `node test/video.js` checks that frames in a row become one steady table.
+- `node test/motion.js` checks that rolling balls move evenly on the page.
 - `node test/accuracy.js` measures position error in millimetres on synthetic frames, where the truth is known exactly.
 
 | Stills | Balls right | False balls | Wrong colour |

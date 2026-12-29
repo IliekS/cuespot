@@ -5,6 +5,8 @@
   'use strict';
   const $ = id => document.getElementById(id), app = window.SnookermapApp;
   const PAUSE = 30, WIDTH = 1280;     // ms between looks; widest picture used
+  const ROLLING = 6;    // ms between looks while balls move, when more looks make the motion truer
+  const SAME = 150;     // ms to wait for a new picture before looking at the same one again
   const STILL = 2000;   // ms without any change before a picture counts as paused
   const IDLE = 500;     // ms between looks at a paused picture, once the table has been placed
   const HOW = 'Pause on the main camera view, then drag the four corners to where the cushion edges meet.';
@@ -89,7 +91,7 @@
     const mine = ++session;
     let s;
     try {
-      s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15, cursor: 'never' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' });
+      s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, cursor: 'never' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' });
     } catch (e) {
       $('map').hidden = false;
       return app.say(e.name === 'NotAllowedError' ? 'The 2D table needs permission to see this tab. Choose Map the table, then Allow.' : 'The browser could not share this tab: ' + e.message);
@@ -120,13 +122,22 @@
     // Browsers keep old copies of worker files even when the page is reloaded.
     worker = new Worker('src/worker.js?' + Date.now());
     worker.onerror = e => app.say('The table finder stopped: ' + e.message);
-    let before = null, still = 0, last = 0, fixed = false, id = 0, asked = null, shown = null;
+    let before = null, still = 0, last = 0, seen = 0, fixed = false, id = 0, asked = null, shown = null, pause = PAUSE;
+    // When the picture now showing was taken, and whether it has been looked at.
+    let taken = 0, fresh = true;
+    const arrived = (now, about) => {
+      if (!active()) return;
+      const t = about && about.captureTime;
+      taken = t && now - t >= 0 && now - t < 500 ? t : now; fresh = true;
+      v.requestVideoFrameCallback(arrived);
+    };
     nudge = () => { before = null; still = 0; worker.postMessage({ corners: hand, rev: ++rev }); };
     afresh = () => { before = shown = null; still = last = 0; worker.postMessage({ restart: true, rev: ++rev }); };
     if (hand) nudge();
     $('track').hidden = false;
     app.setFrame(v);
     const active = () => mine === session && stream === s;
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(arrived);
     app.say('Looking for the table…');
     const glance = () => { tg.drawImage(v, 0, 0, 96, 54); return tg.getImageData(0, 0, 96, 54).data; };
     const differ = (a, b) => { let d = 0; for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]); return d / (a.length / 2); };
@@ -141,6 +152,7 @@
     const grab = () => {
       if (!active()) return;
       if (!tracking || !v.videoWidth || v.videoWidth < 200) return setTimeout(grab, PAUSE);
+      if (v.requestVideoFrameCallback && !fresh && performance.now() - last < SAME) return setTimeout(grab, 4);
       // Keep searching a paused picture, but less often. Any change is still seen at once.
       const now = glance();
       const time = performance.now();
@@ -149,9 +161,11 @@
       const k = Math.min(1, WIDTH / v.videoWidth), w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
       g.drawImage(v, 0, 0, w, h);
-      asked = now; last = time;
+      // A ball's speed is only right with the time the picture was taken, not when it is read.
+      const at = Math.max(seen + 1, fresh && taken ? taken : time);
+      asked = now; last = time; seen = at; fresh = false;
       const pixels = g.getImageData(0, 0, w, h).data.buffer;
-      worker.postMessage({ id: ++id, time, pixels, width: w, height: h, paused: paused && time - jumped > SEEK }, [pixels]);
+      worker.postMessage({ id: ++id, time: at, pixels, width: w, height: h, paused: paused && time - jumped > SEEK }, [pixels]);
     };
     worker.onmessage = ({ data }) => {
       if (!active()) return;
@@ -161,9 +175,10 @@
       fixed = data.locked;
       shown = data.main ? asked : null;
       app.setLive(!!data.main && differ(glance(), shown) < CUT);
-      if (data.table) app.showTable(data.table);
+      if (data.table) app.showTable(data.table, data.time);
+      pause = data.main && data.moving ? ROLLING : PAUSE;
       if (!embedError) app.say(data.failed ? 'This picture could not be read: ' + data.failed : describe(data));
-      setTimeout(grab, PAUSE);
+      setTimeout(grab, pause);
     };
     grab();
   }

@@ -245,25 +245,21 @@
     $('hint3d').textContent = 'Drag to look around and scroll to zoom.' + (mode === 'cue' ? ' Click a ball to line it up.' : '');
   }
 
-  // Between looks at a video, rolling balls glide to where they were last seen.
-  let glide = null, spots = () => new Map(), lookedAt = 0, pace = 60;
-  function glideTo(balls) {
-    const now = performance.now(), from = spots(now), start = now;
-    if (now - lookedAt < 400) pace += (Math.min(150, now - lookedAt) - pace) * 0.2;
-    lookedAt = now;
-    const time = pace, at = t => b => {
-      const a = from.get(b.id), k = Math.min(1, (t - start) / time);
-      if (!b.moving || !a || Math.hypot(a[0] - b.x, a[1] - b.y) > 900) return [b.x, b.y];
-      return [a[0] + (b.x - a[0]) * k, a[1] + (b.y - a[1]) * k];
-    };
-    spots = t => new Map(balls.map(b => [b.id, at(Math.max(t, start))(b)]));
-    const frame = t => {
-      if (state.balls !== balls) return;          // a newer look has taken over
-      t = Math.max(t, start);
-      glide = at(t); drawTable(); glide = null;
-      if (t - start < time && balls.some(b => b.moving)) requestAnimationFrame(frame);
-    };
-    frame(now);
+  // Between looks at a video, the balls move on steadily; see motion.js.
+  let glide = null, moving = 0;       // glide: where to draw a ball, while a video plays
+  const motion = S.createMotion();
+  function halt() { state.playing = false; glide = null; motion.reset(); }
+  function animate() {
+    moving = 0;
+    if (!state.playing) return;
+    const { spots, busy } = motion.at(performance.now());
+    glide = b => spots.get(b.id) || [b.x, b.y]; drawTable();
+    if (busy) moving = requestAnimationFrame(animate);
+  }
+  function glideTo(balls, time) {
+    motion.look(balls, time, performance.now());
+    state.playing = true;
+    if (!moving) animate();
   }
 
   function sizeTable() {
@@ -496,7 +492,7 @@
     videoMode(on, name) {
       document.body.classList.toggle('video', on);
       Object.assign(state, { balls: [], cam: null, picked: null, adding: null, shift: null, shiftFrom: '', view: null });
-      state.live = state.placing = false; drag = null; $('handles').classList.remove('dragging');
+      state.live = state.placing = false; halt(); drag = null; $('handles').classList.remove('dragging');
       $('lines').hidden = !on; $('lines').disabled = false; $('lines').title = '';
       if (on) { state.name = name; state.source = null; $('stage').classList.remove('loaded'); }
       sizeTable(); syncButtons(); drawOverlay();
@@ -506,12 +502,12 @@
     // Off while the picture shows something other than the table that was found.
     setLive(on) { if (state.live !== on) { state.live = on; drawOverlay(); } },
     // Balls caught rolling stay where they were last seen.
-    freeze() { for (const b of state.balls) b.moving = false; drawTable(); },
-    showTable({ balls, baulk, corners, shift, width, height }) {
+    freeze() { for (const b of state.balls) b.moving = false; halt(); drawTable(); },
+    showTable({ balls, baulk, corners, shift, width, height }, time) {
       if (!state.cam) setTimeout(() => app.setFrame(state.frame));
       if (photo.width !== width || photo.height !== height) { photo.width = width; photo.height = height; }
       Object.assign(state, { balls, baulk, corners, shift, cam: S.calibrate(corners, width, height, { shift }) });
-      glideTo(balls); drawOverlay(); syncButtons();
+      glideTo(balls, time); drawOverlay(); syncButtons();
     },
   };
 })();

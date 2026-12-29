@@ -5,6 +5,7 @@
   const S = root.Snooker, { W, L, R } = S.TABLE;
   const SAME = 24;      // mm: closer than this is the same ball at rest
   const JITTER = 12;    // mm: a ball seen further than this from where it lay is rolling
+  const CREEP = 4;      // mm: one that moved more than this in SURE ms has not stopped yet
   const SPEED = 8;      // mm per ms: faster than any shot, even a break
   const FADE = 900;     // ms: a ball out of sight this long is drawn faded; quick looks miss one now and then
   const LOST = 3000;    // ms: a ball that vanished in motion is picked up again this quickly
@@ -30,18 +31,24 @@
 
     function follow(k, b) {
       const dt = clock - k.seen;
+      if (k.moving) { k.trail.push({ t: clock, x: b.x, y: b.y }); if (k.trail.length > 40) k.trail.shift(); }
       // Half behind something, or in a picture that stands still, what is already known is better.
       if ((b.part || (halted && !k.moving)) && gap(k, b) < 1.6 * R) { k.seen = clock; k.gone = k.hidden = null; return; }
       if (gap(k.rest, b) > JITTER) {
         if (dt > 0) { k.vx = (b.x - k.x) / dt; k.vy = (b.y - k.y) / dt; }
-        k.rest = { x: b.x, y: b.y }; k.moved = clock; k.moving = true; k.looks = 1;
-      } else if (k.moving && clock - k.moved >= SURE) { k.moving = false; k.vx = k.vy = 0; k.looks = 1; }
+        k.rest = { x: b.x, y: b.y }; k.moved = clock; k.moving = true; k.looks = 1; k.trail = [];
+      } else if (k.moving && clock - k.moved >= SURE && !creeping(k, b)) { k.moving = false; k.vx = k.vy = 0; k.looks = 1; }
       // Follow a rolling ball closely; average the looks at one that lies still.
       const w = k.moving ? 1 : 1 / Math.min(6, ++k.looks);
       k.x += (b.x - k.x) * w; k.y += (b.y - k.y) * w;
       k.seen = clock; k.gone = k.hidden = null;
     }
-    const start = (b, moving) => ({ id: ++ids, colour: b.colour, x: b.x, y: b.y, rest: { x: b.x, y: b.y }, vx: 0, vy: 0, looks: 1, seen: clock, moved: clock, moving, gone: null, hidden: null });
+    // Slow, but still rolling. Otherwise its last few cm would go in steps.
+    function creeping(k, b) {
+      const old = k.trail.filter(q => clock - q.t >= SURE).pop();
+      return !old || gap(old, b) > CREEP;
+    }
+    const start = (b, moving) => ({ id: ++ids, colour: b.colour, x: b.x, y: b.y, rest: { x: b.x, y: b.y }, vx: 0, vy: 0, looks: 1, trail: [], seen: clock, moved: clock, moving, gone: null, hidden: null });
 
     // True for a ball that was last seen rolling straight at a pocket.
     function potting(k) {
@@ -140,7 +147,7 @@
       const reds = known.filter(k => k.colour === 'red').sort((a, b) => (a.hidden !== null) - (b.hidden !== null) || b.looks - a.looks);
       if (reds.length > 15) { const drop = new Set(reds.slice(15)); known = known.filter(k => !drop.has(k)); }
       return {
-        balls: known.map(k => ({ id: k.id, colour: k.colour, x: k.x, y: k.y, moving: k.moving, hidden: k.hidden !== null && now - k.seen >= FADE })),
+        balls: known.map(k => ({ id: k.id, colour: k.colour, x: k.x, y: k.y, seen: k.seen === now, moving: k.moving, hidden: k.hidden !== null && now - k.seen >= FADE })),
         moving: fresh.length > 0 || known.some(k => k.moving || k.gone !== null),
       };
     }

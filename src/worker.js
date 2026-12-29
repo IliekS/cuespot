@@ -10,5 +10,5 @@ onmessage = ({ data }) => {
   const t = performance.now(), img = { data: new Uint8ClampedArray(data.pixels), width: data.width, height: data.height };
   let result;
   try { result = watcher.look(img, data.time, data.paused); } catch (e) { result = { failed: String(e) }; }
-  postMessage({ ...result, id: data.id, rev, ms: Math.round(performance.now() - t) });
+  postMessage({ ...result, id: data.id, time: data.time, rev, ms: Math.round(performance.now() - t) });
 };
