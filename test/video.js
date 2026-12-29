@@ -146,10 +146,12 @@ check(corners.every(c => c[1]), `all ${names.length} main camera stills are acce
   t.reset(); after = roll(() => 'there');
   check(after(3000) === 1, 'one that still shows its colour stays');
 
-  // A real red rolled into all six pockets, painted on real pictures.
-  for (const name of ['wuhanfinal-b', 'worlds2026-a']) {
+  // A real ball rolled into all six pockets, painted on real pictures. Once the green is
+  // potted, no patch of cloth or shadow may be taken for it either.
+  const count = (t, colour) => t.balls.filter(b => b.colour === colour).length;
+  for (const [name, colour] of [['wuhanfinal-b', 'red'], ['worlds2026-a', 'red'], ['wuhan2026-a', 'green'], ['players2025-a', 'green']]) {
     const pic = still(name), { width: w, height: h } = pic, corners = S.findTable(pic), cam = S.calibrate(corners, w, h), all = S.detect(pic, cam).balls;
-    const b = all.find(b => b.colour === 'red' && b.y > 400 && !all.some(o => o !== b && Math.hypot(o.x - b.x, o.y - b.y) < 200)), at = (x, y) => 4 * (Math.round(y) * w + Math.round(x));
+    const b = all.find(b => b.colour === colour && b.y > 400 && !all.some(o => o !== b && Math.hypot(o.x - b.x, o.y - b.y) < 200)), at = (x, y) => 4 * (Math.round(y) * w + Math.round(x));
     const [u, v] = cam.project(b.x, b.y, R), r = cam.ballRadius(b.x, b.y), q = Math.ceil(2 * r), side = b.x < W / 2 ? 2.2 * q : -2.2 * q, bare = { width: w, height: h, data: pic.data.slice() };
     for (let y = -q; y <= q; y++) for (let x = -q; x <= q; x++) for (let c = 0; c < 3; c++) bare.data[at(u + x, v + y) + c] = pic.data[at(u + x + side, v + y) + c];
     const paint = (x, y) => {
@@ -167,9 +169,9 @@ check(corners.every(c => c[1]), `all ${names.length} main camera stills are acce
         if (x > 5 && x < W - 5 && y > 5 && y < L - 5) watcher.look(paint(x, y), now += 100);
       }
       for (let i = 0; i < 10; i++) last = watcher.look(bare, now += 200);
-      if (reds(last.table) >= all.filter(b => b.colour === 'red').length) stays.push(`${px < 0 ? 'left' : 'right'} ${Math.round(py)}`);
+      if (count(last.table, colour) >= count({ balls: all }, colour)) stays.push(`${px < 0 ? 'left' : 'right'} ${Math.round(py)}`);
     }
-    check(!stays.length, `${name}: a red potted in any pocket is off the table within 2 s ${stays}`);
+    check(!stays.length, `${name}: a ${colour} potted in any pocket is off the table within 2 s ${stays}`);
   }
 }
 // A fast ball is only a smear in the picture, but must be followed all the same.

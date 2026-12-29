@@ -396,6 +396,10 @@
   // Every ball shows the reflection of the lights in the same place. A shadow has none, and
   // on hair or a cue tip it is elsewhere. Real balls measured: black from 0.46, pink 0.56, white 0.16.
   const GLINT = 0.55;   // least brightness, in times the cloth's, of the reflection on a black: 0.9 or more on real ones, none on a shadow
+  // Cloth in shade can have the pattern of a green ball, but only faintly. On real ones the
+  // reflection is at least 1.42 times as bright as the cloth and covers 7 to 16% of the ball,
+  // with nothing but green around it. On cloth it stays below 1.15.
+  const SPARK = 1.25, SPARKLE = 0.3, PURE = 0.9;
   const LIGHTS = { black: 0.35, pink: 0.2, white: 0.09 };
   // Hair and skin can have the hue of the reds, but are less pure by at least 0.15 (0 grey, 1
   // pure) or under half as bright. Real reds differ by up to 0.1, and are never below 0.7.
@@ -768,6 +772,7 @@
           if (LIGHTS[c] && (likeness(q, balls, 'shine') ?? 1) < LIGHTS[c]) continue;
           if (c === 'black' && glint(q) < GLINT) continue;
           if (PALE.has(c) && brightPart(q) < 0.12) continue;
+          if (c === 'green' && !isGreen(q)) continue;
           // Beside something laid over the picture, its colour bleeds into the cloth.
           if (c === 'green' && coveredPart(q) > 0 && (likeness(q, balls, kind(c)) ?? 0) < 0.6) continue;
           const sizes = sample(q).map(i => i < 0 ? 0 : (c === 'black' ? darkBulk() : bulk())[i]).sort((a, b) => a - b);
@@ -820,7 +825,7 @@
         }
         // The cloth itself shows such a pattern in the shade of a cushion or beside a pocket.
         if (p.x < R - 5 || p.x > W - R + 5 || (shaded(Math.floor(p.v) * w + Math.floor(p.u)) && (likeness(p, balls, 'luma') ?? 0) < 0.72)) continue;
-        if ((best && p.score <= best.score) || clash(p, balls, 2 * R - 9) || surrounded(p, true)) continue;
+        if ((best && p.score <= best.score) || clash(p, balls, 2 * R - 9) || surrounded(p, true) || !isGreen(p) || reachedInto(p)) continue;
         let green = 0, n = 0;
         for (const i of sample(p)) {
           if (i < 0 || lip[i] || owner[i] < p.y || shine[i] > 0.4) continue;
@@ -899,6 +904,7 @@
         if (besideBody(p, i => !shaded(i))) return 'hidden';
         const light = likeness(p, balls, kind(colour)) ?? 1;
         // The green can be the colour of the cloth, so its light and shade must tell.
+        if (colour === 'green' && !isGreen(p, true)) return 'gone';
         if (colour === 'green' && (own > 0.8 * left || Math.min(light, likeness(p, balls, 'body') ?? 0) > 0.5)) return 'there';
         return left && own > 0.5 * left && light > 0.3 ? 'there' : 'gone';
       },
@@ -1114,6 +1120,39 @@
       if (seen.length < 0.6 * all) return Infinity;   // the reflection may be hidden
       seen.sort((a, b) => a - b);
       return seen[Math.floor(0.97 * seen.length)] - seen[seen.length >> 1];
+    }
+    // A green ball and not just cloth, a shadow or the edge of something else: it has a small
+    // bright reflection, and is green around it. `unsure`: what to say when that is hidden.
+    function isGreen(p, unsure = p.score > 0.85) {
+      const at = [];
+      let upper = 0, all = 0;
+      for (let j = 0; j < DN; j++) {
+        const x = Math.floor(p.u + DX[j] * p.r), y = Math.floor(p.v + DY[j] * p.r), i = y * w + x, top = DY[j] < 0.2;
+        if (top) all++;
+        if (x < 0 || y < 0 || x >= w || y >= h || lip[i] || (covered && covered[pixel(i) >> 2]) || owner[i] < p.y - R) continue;
+        if (top) upper++;
+        at.push([i, j]);
+      }
+      if (upper < 0.7 * all) return unsure;
+      const spark = at.filter(([i]) => luma[i] > 1.15), brightest = at.map(([i]) => luma[i]).sort((a, b) => b - a)[1];
+      if (brightest < SPARK || spark.length > SPARKLE * at.length) return false;
+      const u = spark.reduce((a, [, j]) => a + DX[j], 0) / spark.length, v = spark.reduce((a, [, j]) => a + DY[j], 0) / spark.length;
+      let green = 0, n = 0;
+      for (const [i, j] of at) {
+        if (Math.hypot(DX[j] - u, DY[j] - v) < 0.55) continue;      // the reflection and its blurred edge
+        const k = pixel(i), [hue, pure] = hsv(data[k], data[k + 1], data[k + 2]);
+        n++; if (hue > 95 && hue < 190 && pure > 0.3) green++;
+      }
+      return green > PURE * n;
+    }
+    // Something pale, such as a finger, comes in over the edge and is no ball already found.
+    function reachedInto(p) {
+      let n = 0;
+      for (const [a, b] of RING) {
+        const x = Math.floor(p.u + a * p.r), y = Math.floor(p.v + b * p.r), i = y * w + x;
+        if (x >= 0 && y >= 0 && x < w && y < h && !lip[i] && owner[i] === Infinity && solid[i] && luma[i] > 1.15) n++;
+      }
+      return n > 2;
     }
     // Something other than cloth all around part of the ball.
     function crowded(p) {
