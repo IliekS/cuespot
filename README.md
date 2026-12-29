@@ -17,11 +17,13 @@ Use the **Pause** button below the video, or the space bar: YouTube then leaves 
 
 The table position is worked out once per video and then stays fixed, because the main camera does not move. If the outline is off, drag its four corners over the video (or focus one and use the arrow keys; Shift moves further). Pausing makes this easier. Corners set by hand are kept until you open another link or choose **Find table again**. If no table is found, choose **Set corners by hand**.
 
+**Stop tracking** leaves the video playing and keeps the last positions on the table. **Start tracking** reads the balls afresh, with the table position it already had, and the browser does not ask to share the tab again.
+
 **Show table lines / Hide table lines** turns the table lines and ball rings on or off. The table lines stay until you hide them, even while another camera is showing; only the ball rings go away then. Over a video this needs Chrome or Edge 132 or newer, which can capture the player without the lines on top.
 
 ## In 3D
 
-Choose **3D** above the table to stand behind the white, as in a snooker simulator. The balls are the same ones as in 2D and move as they are found in the video. The view stays put while the white rolls, and moves behind it once it has lain still for a second and a half.
+Choose **3D** above the table to stand behind the white, as in a snooker simulator. The balls are the same ones as in 2D and move as they are found in the video. The view stays put during a shot, and moves behind the white once every ball has lain still for a second and a half.
 
 - Drag to look around, scroll or pinch to zoom, or use the arrow keys and + and -.
 - Click a ball to line it up. After each shot the view turns to face the reds again, or the nearest colour once they are gone.
@@ -44,7 +46,7 @@ Open, drop or paste a full, uncropped frame from the main camera. This also work
 - `src/button.js` takes YouTube's play or pause button and progress bar off the picture as far as possible, and marks what they hide.
 - `src/tracker.js` rejects other camera views and turns many looks at the table into one steady set of balls. `src/worker.js` runs it in the background.
 - `src/video.js` plays the YouTube link and captures the player.
-- `src/table3d.js` draws the table in 3D with WebGL.
+- `src/table3d.js` draws the table in 3D with WebGL. The table is modelled on the Strachan ones used at tournaments.
 - `src/demo.js` draws synthetic frames for the example button and the test.
 
 ## Calibrating positions

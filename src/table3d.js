@@ -1,6 +1,7 @@
 // The table in 3D, seen from behind the white like in a snooker simulator. Drawn with
 // WebGL directly. Positions are the same millimetres as everywhere else: x to the right
-// and y away as the broadcast camera sees the table, and z up from the cloth.
+// and y away as the broadcast camera sees the table, and z up from the cloth. The table is
+// modelled on the Strachan ones at tournaments: mahogany rails, pale leather over the pockets.
 (function () {
   'use strict';
   const { W, L, R, BAULK, D, BLACK } = Snooker.TABLE;
@@ -8,8 +9,12 @@
   const EDGE = 50, RAIL = 130, TOP = 42, NOSE = 37;   // cushion width, table edge, rail and nose height
   const COLOURS = { red: [0.62, 0.012, 0.02], white: [0.9, 0.84, 0.66], yellow: [0.88, 0.53, 0.015], green: [0.004, 0.16, 0.09], brown: [0.22, 0.06, 0.018], blue: [0.012, 0.09, 0.56], pink: [0.86, 0.24, 0.31], black: [0.008, 0.008, 0.01] };
   const NAMES = Object.keys(COLOURS);
-  const POCKETS = [[-22, -22], [W + 22, -22], [-22, L + 22], [W + 22, L + 22], [-42, L / 2], [W + 42, L / 2]];
-  const HOLE = 54;                      // pocket radius
+  // The official templates are not public. These are the figures usually given for match tables:
+  // 3 1/2 inches between the jaws at the corners and 4 inches in the middle.
+  const CORNER = 88.9 / 2, MIDDLE = 101.6 / 2;                    // pocket radii
+  // Each hole is widest just where the jaws end, at the back of the cushions.
+  const BACK = EDGE - CORNER / Math.SQRT2;                        // from the cushion lines to the middle of a corner pocket
+  const POCKETS = [[-BACK, -BACK], [W + BACK, -BACK], [-BACK, L + BACK], [W + BACK, L + BACK], [-EDGE, L / 2], [W + EDGE, L / 2]];
 
   // --- Shaders ---------------------------------------------------------------
 
@@ -52,10 +57,12 @@
     layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNormal; layout(location=2) in float aKind;
     out vec3 vPos, vNormal; flat out int vKind;
     void main() { vPos = aPos; vNormal = aNormal; vKind = int(aKind + 0.5); gl_Position = uView * vec4(aPos, 1.0); }`;
-  // Kinds of surface: 0 cloth, 1 cushion, 2 wood, 3 inside of a pocket, 4 floor, 5 legs.
+  // Kinds of surface: 0 cloth, 1 cushion, 2 rails, 3 inside of a pocket and underside, 4 floor,
+  // 5 legs, 6 leather, 7 net, 8 the panel under the rails, with the maker's name.
   const SOLID_FS = `${COMMON}
     in vec3 vPos, vNormal; flat in int vKind; out vec4 outColour;
-    uniform vec2 uPocket[6]; uniform float uFlip;    // 1 when baulk is the far end
+    uniform vec2 uPocket[6]; uniform sampler2D uName;
+    uniform float uFlip;    // 1 when baulk is the far end
     const vec3 BACK = vec3(0.006, 0.008, 0.012);     // the dark hall
     const vec3 CLOTH = vec3(0.006, 0.142, 0.036);
     float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
@@ -65,8 +72,10 @@
     void main() {
       vec3 n = normalize(vNormal), eye = normalize(uEye - vPos), c;
       float far = distance(uEye, vPos), hole = 1e6;
-      for (int i = 0; i < 6; i++) hole = min(hole, distance(vPos.xy, uPocket[i]));
-      if (vKind < 3 && vPos.z > -1.0 && hole < ${f(HOLE)}) discard;
+      if ((vKind == 2 || vKind > 5) && dot(n, eye) < 0.0) n = -n;
+      vec2 mouth = uPocket[0];                       // the nearest pocket
+      for (int i = 0; i < 6; i++) { float d = distance(vPos.xy, uPocket[i]) - (i < 4 ? ${f(CORNER)} : ${f(MIDDLE)}); if (d < hole) { hole = d; mouth = uPocket[i]; } }
+      if ((vKind < 2 || (vKind == 3 && vPos.z < -169.0)) && hole < 0.0) discard;
       if (vKind == 0) {
         float grain = noise(vPos.xy * 0.9) * 0.6 + noise(vPos.xy * vec2(0.23, 0.05)) * 0.4;
         c = CLOTH * (1.0 + (grain - 0.5) * 0.28 * exp(-far / 2200.0) + (noise(vPos.xy * 0.004) - 0.5) * 0.08);
@@ -79,34 +88,63 @@
         c = mix(c, vec3(0.015), mark(spot, 5.0) * 0.8);
         // The cushions keep some light from the cloth beside them.
         float side = min(min(vPos.x, W - vPos.x), min(vPos.y, L - vPos.y));
-        c *= lit(vPos, n, -1) * mix(0.42, 1.0, smoothstep(-25.0, 75.0, side)) * mix(0.35, 1.0, smoothstep(${f(HOLE)}, ${f(HOLE + 34)}, hole));
+        c *= lit(vPos, n, -1) * mix(0.42, 1.0, smoothstep(-25.0, 75.0, side)) * mix(0.35, 1.0, smoothstep(0.0, 34.0, hole));
         c += CLOTH * pow(1.0 - max(0.0, dot(n, eye)), 4.0) * 0.25;
       } else if (vKind == 1) {
         c = CLOTH * 1.12 * (1.0 + (noise((vPos.xy + vPos.z) * 0.9) - 0.5) * 0.25 * exp(-far / 2200.0)) * (n.z > 0.5 ? lit(vPos, n, -1) : (0.1 + 0.45 * lit(vPos, vec3(n.xy * 0.7, 0.7), -1)) * mix(0.55, 1.0, vPos.z / ${f(NOSE)}));
         c += CLOTH * pow(1.0 - abs(dot(n, eye)), 4.0) * 0.2;
-      } else if (vKind == 2) {
-        bool along = vPos.x < -${f(EDGE)} || vPos.x > W + ${f(EDGE)};
-        vec2 g = along ? vPos.yx : vPos.xy;
-        if (abs(n.z) < 0.5) g = vec2(vPos.x + vPos.y, vPos.z);
-        float ring = noise(vec2(g.x * 0.006, g.y * 0.16 + noise(g * vec2(0.004, 0.03)) * 5.0)), fine = noise(g * vec2(0.03, 1.1));
-        c = mix(vec3(0.085, 0.021, 0.008), vec3(0.2, 0.062, 0.022), ring * 0.75 + fine * 0.25);
-        float gloss = 0.05;
-        if (hole < ${f(HOLE + 24)} && n.z > 0.5) { c = vec3(0.022, 0.018, 0.015); gloss = 0.025; }   // leather round the pockets
-        c *= n.z > 0.5 ? lit(vPos, n, -1) : 0.22 + 0.25 * max(0.0, dot(n, eye));
+        float back = max(max(-vPos.x, vPos.x - W), max(-vPos.y, vPos.y - L));
+        c *= mix(0.25, 1.0, smoothstep(0.0, 3.5, ${f(EDGE)} - back));   // the groove where it meets the wood
+      } else if (vKind == 2 || vKind == 8) {
+        // Grain runs along each rail.
+        bool along = vPos.x < -${f(EDGE)} + 1.0 || vPos.x > W + ${f(EDGE)} - 1.0;
+        vec2 g = along ? vec2(vPos.y, vPos.x - vPos.z) : vec2(vPos.x, vPos.y - vPos.z);
+        float ring = noise(vec2(g.x * 0.004, g.y * 0.11 + noise(g * vec2(0.003, 0.03)) * 4.0)), fine = noise(g * vec2(0.02, 0.9));
+        c = mix(vec3(0.075, 0.007, 0.006), vec3(0.2, 0.022, 0.016), ring * 0.7 + fine * 0.3);
+        float gloss = 0.045;
+        if (vKind == 8) {
+          c = mix(vec3(0.05, 0.026, 0.017), vec3(0.1, 0.055, 0.036), ring * 0.7 + fine * 0.3); gloss = 0.02;
+          float t = abs(n.y) > 0.5 ? (vPos.x - W * 0.5) * -sign(n.y) : (vPos.y - L * 0.5) * sign(n.x);
+          if (abs(n.y) <= 0.5) t -= sign(t) * L * 0.25;         // the long sides carry it twice
+          vec2 at = vec2(t / 340.0 + 0.5, (vPos.z + 148.0) / 85.0);
+          float ink = texture(uName, clamp(at, 0.0, 1.0)).a;
+          if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) c = mix(c, vec3(0.5, 0.36, 0.17), ink * 0.85);
+        }
+        c *= mix(0.3 + 0.35 * max(0.0, dot(n, eye)), lit(vPos, n, -1), smoothstep(0.2, 0.9, n.z));
+        if (vKind == 8) c *= mix(0.45, 1.0, smoothstep(-36.0, -70.0, vPos.z));   // the rail above shades it
         vec3 r = reflect(-eye, n);
         if (r.z > 0.02) {
           vec2 hit = vPos.xy + r.xy * (LAMP - vPos.z) / r.z; float glow = 0.0;
-          for (int i = 0; i < 3; i++) { vec2 d = abs(hit - lamp(i)) - HALF; glow += 1.0 - smoothstep(-160.0, 260.0, max(d.x, d.y)); }
-          c += glow * gloss * (0.35 + 0.65 * pow(1.0 - max(0.0, dot(n, eye)), 4.0)) * 1.6;
+          for (int i = 0; i < 3; i++) { vec2 d = abs(hit - lamp(i)) - HALF; glow += 1.0 - smoothstep(-160.0, 200.0, max(d.x, d.y)); }
+          c += glow * gloss * (0.3 + 0.7 * pow(1.0 - max(0.0, dot(n, eye)), 4.0)) * 1.6;
         }
+      } else if (vKind == 6) {
+        float pore = noise(vPos.xy * 0.55 + vPos.z * 0.4) * 0.6 + noise((vPos.xy + vPos.z) * 0.06) * 0.4;
+        c = vec3(0.8, 0.5, 0.34) * (0.88 + 0.24 * pore);
+        vec2 q = vPos.xy - mouth; float turn_ = atan(q.y, q.x);
+        // A seam with its stitches runs round the skirt.
+        float seam = abs(vPos.z + 4.0);
+        c *= mix(0.55, 1.0, smoothstep(0.8, 2.6, seam));
+        c = mix(c, vec3(0.75, 0.6, 0.45), step(0.45, fract(turn_ * 22.0)) * (1.0 - smoothstep(0.8, 1.6, abs(seam - 5.0))) * step(vPos.z, 30.0));
+        float up = smoothstep(0.1, 0.9, n.z);
+        c *= mix(0.2 + 0.42 * max(0.0, dot(n, eye)), lit(vPos, n, -1) * 0.95, up);
+        c *= mix(0.3, 1.0, smoothstep(-1.0, 9.0, hole));
+        vec3 h = normalize(eye + normalize(vec3(lamp(int(clamp(vPos.y / L * 3.0, 0.0, 2.0))), LAMP) - vPos));
+        c += 0.06 * pow(max(0.0, dot(n, h)), 28.0);
       } else if (vKind == 3) {
-        c = vec3(0.02, 0.016, 0.013) * smoothstep(-90.0, 42.0, vPos.z);
+        c = vec3(0.05, 0.03, 0.02) * smoothstep(-110.0, 42.0, vPos.z);
+      } else if (vKind == 7) {
+        // Knotted cord: see-through between two sets of slanting threads.
+        vec2 q = vPos.xy - mouth; float a = atan(q.y, q.x) * 26.0 / 6.28318, z = vPos.z / 13.0;
+        vec2 cell = abs(fract(vec2(a + z * 0.5, a - z * 0.5)) - 0.5);
+        if (max(cell.x, cell.y) < 0.5 - mix(0.11, 0.2, clamp(far / 5000.0, 0.0, 1.0))) discard;
+        c = vec3(0.5, 0.49, 0.45) * (0.25 + 0.3 * abs(dot(n, eye))) * mix(0.5, 1.0, smoothstep(-120.0, -190.0, vPos.z));
       } else if (vKind == 4) {
         vec2 d = abs(vPos.xy - vec2(W, L) * 0.5) - vec2(W, L) * 0.5;
         float out_ = length(max(d, 0.0));
-        c = mix(BACK, vec3(0.05, 0.062, 0.09) * (0.9 + 0.2 * noise(vPos.xy * 0.02)) * smoothstep(-150.0, 800.0, out_), exp(-out_ / 1900.0));
+        c = mix(BACK, vec3(0.007, 0.018, 0.12) * (0.86 + 0.28 * noise(vPos.xy * 0.02)) * (0.92 + 0.16 * noise(vPos.xy * 0.3)) * smoothstep(-150.0, 800.0, out_), exp(-out_ / 1900.0));
       } else {
-        c = vec3(0.09, 0.026, 0.011) * (0.15 + 0.4 * max(0.0, dot(n, eye)));
+        c = vec3(0.075, 0.012, 0.009) * (0.12 + 0.5 * pow(max(0.0, dot(n, eye)), 1.5)) * mix(0.35, 1.0, smoothstep(-170.0, -330.0, vPos.z));
       }
       outColour = vec4(film(c * 1.2), 1.0);
     }`;
@@ -159,56 +197,140 @@
 
     // A cushion runs from s0 to s1; at(s, d) gives the point s along it, d behind its nose.
     // Its ends curve back into the pockets. in0 and in1: how far they reach round.
-    const cushion = (at, s0, s1, in0, in1) => {
-      const line = [], N = 10;
-      for (let i = N; i >= 0; i--) { const a = i / N * Math.PI / 2; line.push([s0 - in0 * Math.sin(a), EDGE * (1 - Math.cos(a)), -Math.sin(a), Math.cos(a)]); }
-      for (let i = 0; i <= N; i++) { const a = i / N * Math.PI / 2; line.push([s1 + in1 * Math.sin(a), EDGE * (1 - Math.cos(a)), Math.sin(a), Math.cos(a)]); }
+    const cushion = (at, s0, s1, jaw0, jaw1) => {
+      const line = [...jaw0.map(([s, d]) => [s0 + s, d]), ...jaw1.map(([s, d]) => [s1 - s, d]).reverse()], N = jaw0.length - 1;
+      // Each point with the way the cushion faces there.
+      const faces = line.map((_, i) => { const a = line[i === N + 1 ? i : Math.max(0, i - 1)], b = line[i === N ? i : Math.min(line.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });
+      line.forEach((o, i) => o.push(...faces[i]));
       const base = at(0, 0), dir = (a, b) => { const p = at(a, -b); return [p[0] - base[0], p[1] - base[1]]; };
       for (let i = 0; i + 1 < line.length; i++) {
         const [p, q] = [line[i], line[i + 1]];
-        const nose = o => [...at(o[0], o[1]), NOSE], foot = o => [...at(o[0] - o[2] * 7, o[1] + o[3] * 7), 0], back = o => [...at(o[0], EDGE), TOP];
-        const face = o => { const [x, y] = dir(o[2], o[3]); return unit([x, y, -0.15]); }, up = [0, 0, 1];
-        quad(foot(p), foot(q), nose(q), nose(p), 1, [face(p), face(q), face(q), face(p)]);
-        quad(nose(p), nose(q), back(q), back(p), 1, [up, up, up, up]);
+        // How far behind the nose, how high, and how much it faces up there.
+        const shape = [[7, 0, -0.15], [1.5, NOSE - 8, -0.15], [0, NOSE - 3, 0.1], [1.2, NOSE - 0.6, 1], [4.5, NOSE + 0.6, 6]];
+        // The undercut fades out along the jaw, so that its end stands flush with the pocket.
+        const on = (o, [d, z], k = d * Math.min(1, 2 * (1 - o[1] / EDGE))) => [...at(o[0] - o[2] * k, Math.min(EDGE, o[1] + o[3] * k)), z], back = o => [...at(o[0], EDGE), TOP], up = [0, 0, 1];
+        const face = (o, [, , z]) => { const [x, y] = dir(o[2], o[3]); return unit([x, y, z]); };
+        for (let j = 0; j + 1 < shape.length; j++) { const a = shape[j], b = shape[j + 1]; quad(on(p, a), on(q, a), on(q, b), on(p, b), 1, [face(p, a), face(q, a), face(q, b), face(p, b)]); }
+        const last = shape[shape.length - 1];
+        quad(on(p, last), on(q, last), back(q), back(p), 1, [face(p, last), face(q, last), up, up]);
       }
     };
-    const C = 100, CI = 50, M = 78, MI = 22;   // where the cushions end, from the corners and middle pockets
-    cushion((s, d) => [s, -d], C, W - C, CI, CI);
-    cushion((s, d) => [s, L + d], C, W - C, CI, CI);
+    // The jaws, from the back of the cushion to its nose: how far from the corner or from the
+    // middle, and how deep. They curve in and then run straight into the pocket.
+    const BEND = 60, turnin = 45 * Math.PI / 180, slope = BEND * (1 - Math.cos(turnin)), foot = EDGE - 2 * BACK;
+    const cornerJaw = [], middleJaw = [];
+    for (let i = 0; i < 6; i++) cornerJaw.push([foot + (EDGE - slope) * i / 6, EDGE - (EDGE - slope) * i / 6]);
+    for (let i = 0; i <= 12; i++) { const a = turnin * (1 - i / 12); cornerJaw.push([foot + EDGE - slope + BEND * (Math.sin(turnin) - Math.sin(a)), BEND * (1 - Math.cos(a))]); }
+    for (let i = 0; i <= 18; i++) { const a = (1 - i / 18) * Math.PI / 2; middleJaw.push([MIDDLE + 62 * (1 - Math.sin(a)), EDGE * (1 - Math.cos(a))]); }
+    cushion((s, d) => [s, -d], 0, W, cornerJaw, cornerJaw);
+    cushion((s, d) => [s, L + d], 0, W, cornerJaw, cornerJaw);
     for (const x of [d => -d, d => W + d]) {
-      cushion((s, d) => [x(d), s], C, L / 2 - M, CI, MI);
-      cushion((s, d) => [x(d), s], L / 2 + M, L - C, MI, CI);
+      cushion((s, d) => [x(d), s], 0, L / 2, cornerJaw, middleJaw);
+      cushion((s, d) => [x(d), s], L / 2, L, middleJaw, cornerJaw);
     }
 
-    // Wooden rails with rounded corners.
-    const ROUND = 70, corner = [];
-    for (const [cx, cy, a0] of [[W + RAIL - ROUND, L + RAIL - ROUND, 0], [-RAIL + ROUND, L + RAIL - ROUND, 1], [-RAIL + ROUND, -RAIL + ROUND, 2], [W + RAIL - ROUND, -RAIL + ROUND, 3]])
-      for (let i = 0; i <= 8; i++) { const a = (a0 + i / 8) * Math.PI / 2; corner.push([cx + ROUND * Math.cos(a), cy + ROUND * Math.sin(a), Math.cos(a), Math.sin(a)]); }
-    const inner = ([x, y]) => [Math.min(W + EDGE, Math.max(-EDGE, x)), Math.min(L + EDGE, Math.max(-EDGE, y))];
-    corner.forEach((p, i) => {
-      const q = corner[(i + 1) % corner.length], n = [p[2], p[3], 0], m = [q[2], q[3], 0], up = [0, 0, 1];
-      quad([p[0], p[1], TOP], [q[0], q[1], TOP], [...inner(q), TOP], [...inner(p), TOP], 2, [up, up, up, up]);
-      quad([p[0], p[1], -230], [q[0], q[1], -230], [q[0], q[1], TOP], [p[0], p[1], TOP], 2, [n, m, m, n]);
+    // A smooth surface through rows of points. Long faces decide the direction of the edges
+    // they share with narrow ones, which keeps them flat and rounds only the edge.
+    const sheet = (rows, kind, flip = 1) => {
+      const n = rows.map(row => row.map(() => [0, 0, 0]));
+      for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < rows[i].length; j++) {
+        const u = sub(rows[i + 1][j + 1], rows[i][j]), v = sub(rows[i][j + 1], rows[i + 1][j]);
+        const c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        for (const [a, b] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) for (let k = 0; k < 3; k++) n[a][b][k] += flip * c[k];
+      }
+      for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < rows[i].length; j++)
+        quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1], kind, [n[i][j], n[i + 1][j], n[i + 1][j + 1], n[i][j + 1]].map(unit));
+    };
+
+    // Six mahogany rails with a rounded outer edge. They end under the leather.
+    const OPEN = foot + 16, OPENM = MIDDLE + 16;            // half the room the pocket leathers take, from the cushion lines
+    const edge = [[EDGE, TOP], [RAIL - 15, TOP], [RAIL - 7, TOP - 2], [RAIL - 2, TOP - 7], [RAIL, TOP - 15], [RAIL, -26], [RAIL - 3, -33], [RAIL - 14, -36]];
+    const rail = (at, s0, s1, flip) => {
+      sheet([s0, s1].map(s => edge.map(([d, z]) => [...at(s, d), z])), 2, flip);
+      sheet([s0, s1].map(s => [[...at(s, EDGE), 0], [...at(s, EDGE), TOP]]), 1, flip);
+      for (const s of [s0, s1]) quad([...at(s, EDGE), -34], [...at(s, RAIL - 5), -34], [...at(s, RAIL - 5), TOP - 8], [...at(s, EDGE), TOP - 1], 3);   // closes the ends
+    };
+    rail((s, d) => [s, -d], OPEN - 8, W - OPEN + 8, 1); rail((s, d) => [s, L + d], OPEN - 8, W - OPEN + 8, -1);
+    for (const [s0, s1] of [[OPEN - 8, L / 2 - OPENM + 8], [L / 2 + OPENM - 8, L - OPEN + 8]]) { rail((s, d) => [-d, s], s0, s1, -1); rail((s, d) => [W + d, s], s0, s1, 1); }
+
+    // The panel under the rails, and the underside.
+    const ROUND = 88, IN = RAIL - 13, loop = [];
+    for (const [cx, cy, a0] of [[W + IN - ROUND, L + IN - ROUND, 0], [-IN + ROUND, L + IN - ROUND, 1], [-IN + ROUND, -IN + ROUND, 2], [W + IN - ROUND, -IN + ROUND, 3]])
+      for (let i = 0; i <= 8; i++) { const a = (a0 + i / 8) * Math.PI / 2; loop.push([cx + ROUND * Math.cos(a), cy + ROUND * Math.sin(a), Math.cos(a), Math.sin(a)]); }
+    loop.forEach((p, i) => {
+      const q = loop[(i + 1) % loop.length], n = [p[2], p[3], 0], m = [q[2], q[3], 0];
+      quad([p[0], p[1], -172], [q[0], q[1], -172], [q[0], q[1], -30], [p[0], p[1], -30], 8, [n, m, m, n]);
     });
+    flat(-IN + 20, -IN + 20, W + IN - 20, L + IN - 20, -170, 3);
 
     for (const [x, y] of POCKETS) {
-      for (let i = 0; i < 28; i++) {
-        const a = i / 28 * 2 * Math.PI, b = (i + 1) / 28 * 2 * Math.PI, p = [x + HOLE * Math.cos(a), y + HOLE * Math.sin(a)], q = [x + HOLE * Math.cos(b), y + HOLE * Math.sin(b)];
-        // Behind the pocket the wall reaches up to the rail, in front only to the cloth.
-        const top = ([u, v]) => u < -EDGE + 2 || u > W + EDGE - 2 || v < -EDGE + 2 || v > L + EDGE - 2 ? TOP : 0;
-        quad([...q, -140], [...p, -140], [...p, top(p)], [...q, top(q)], 3);
+      const side = x < 0 ? -1 : 1, end = y < 0 ? -1 : y > L ? 1 : 0;   // which way is outwards
+      const ex = side < 0 ? 0 : W, ey = end < 0 ? 0 : L;
+      const [skirt, bulge] = end ? [-150, 6] : [-112, 6];
+      // Is this point off the table's outline, with its rounded corners?
+      const beyond = (u, v) => {
+        const a = (u - ex) * side, b = end ? (v - ey) * end : Math.abs(v - y), far = RAIL + bulge, turn_ = end ? 92 : 24, wide = end ? far : OPENM;
+        const p = a - (far - turn_), q = b - (wide - turn_);
+        return p > 0 && q > 0 ? Math.hypot(p, q) > turn_ : a > far || (end ? b > far : false);
+      };
+      const past = (u, v) => end ? (u - ex) * side < -OPEN || (v - ey) * end < -OPEN : Math.abs(v - y) > OPENM;
+      const reach = (a, out_) => { let r0 = 0, r1 = 400; for (let i = 0; i < 26; i++) { const r_ = (r0 + r1) / 2; if (out_(x + r_ * Math.cos(a), y + r_ * Math.sin(a))) r1 = r_; else r0 = r_; } return r0; };
+      // From where the leather leaves the cushion on one side, round the back, to the other.
+      const mid = end ? Math.atan2(end, side) : side < 0 ? Math.PI : 0, half = Math.PI / 2, hole = end ? CORNER : MIDDLE;
+      // Its outer edge ends a little further round than its lip, along the back of the cushion.
+      const wide = end ? (Math.PI * 0.75 - Math.atan2(EDGE - BACK, OPEN + BACK)) / half : 1;
+      const column = a => {
+        const b = mid + (a - mid) * wide, r1 = reach(b, past), r2 = reach(b, beyond), open = r1 < r2 - 0.01, q = Math.min(r1, r2);
+        const lip = [x + hole * Math.cos(a), y + hole * Math.sin(a)], out_ = [x + q * Math.cos(b), y + q * Math.sin(b)];
+        const far = Math.hypot(out_[0] - lip[0], out_[1] - lip[1]), to = [(out_[0] - lip[0]) / far, (out_[1] - lip[1]) / far], k = Math.min(1, far / 30);
+        // Its cut ends go down inside the wood, but not where they would show beside the cushions.
+        const tip = [(out_[0] - ex) * side, end ? (out_[1] - ey) * end : 0], low = open && Math.max(...tip) < RAIL - 40 ? TOP - 8 : -1e3;
+        const put = (r_, z_, z = r_ < far - 2 ? z_ : Math.max(low, z_)) => [lip[0] + r_ * to[0], lip[1] + r_ * to[1], z];
+        return { open, line: [put(0, TOP - 16), put(1.5 * k, TOP - 5), put(6 * k, TOP + 1), put(13 * k, TOP + 3), put(far - 14 * k, TOP + 3), put(far - 6 * k, TOP + 1), put(far - 1.5 * k, TOP - 4), put(far, TOP - 12), put(far + 1.5, -50), put(far - 3, skirt + 8), put(far - 8, skirt)] };
+      };
+      const N = 72;
+      let run = [], was = null;
+      for (let i = 0; i <= N; i++) {
+        const angle = k => mid - half + 2 * half * k / N, c = column(angle(i));
+        if (was !== null && c.open !== was) {        // a corner of the leather: put an edge exactly there
+          let k0 = i - 1, k1 = i;
+          for (let n = 0; n < 24; n++) { const k = (k0 + k1) / 2; if (column(angle(k)).open === was) k0 = k; else k1 = k; }
+          run.push(column(angle(k0)).line); sheet(run, 6, 1); run = [column(angle(k1)).line];
+        }
+        run.push(c.line); was = c.open;
       }
-      flat(x - HOLE, y - HOLE, x + HOLE, y + HOLE, -140, 3);
+      sheet(run, 6, 1);
+
+      for (const e of [-1, 1]) {          // close the two ends of the leather
+        const o = column(mid + e * half).line;
+        for (let i = 1; i < 7; i++) quad(o[0], o[i], o[i + 1], o[0], 6);
+      }
+
+      // The wall reaches up to the leather behind the pocket, and only to the cloth between the jaws.
+      const wall = (a0, a1, top) => {
+        for (let i = 0; i < 36; i++) {
+          const [p, q] = [i, i + 1].map(k => { const a = a0 + (a1 - a0) * k / 36; return [x + hole * Math.cos(a), y + hole * Math.sin(a)]; });
+          quad([...q, -110], [...p, -110], [...p, top], [...q, top], 3);
+        }
+      };
+      wall(mid - half, mid + half, TOP - 15); wall(mid + half, mid - half + 2 * Math.PI, 0);
+      // The net hangs from the leather and narrows to a rounded bottom.
+      const sag = [[-104, 57], [-160, 58], [-215, 54], [-262, 45], [-292, 30], [-304, 8]];
+      sheet(Array.from({ length: 33 }, (_, i) => { const a = i / 16 * Math.PI; return sag.map(([z, r_]) => [x + r_ * hole / 54 * Math.cos(a), y + r_ * hole / 54 * Math.sin(a), z]); }), 7, 1);
     }
 
     const FLOOR = -860;
     flat(-9000, -9000, W + 9000, L + 9000, FLOOR, 4);
-    for (const x of [40, W - 40]) for (const y of [60, L * 0.36, L * 0.64, L - 60]) {
-      const ring = [[-200, 62], [-330, 78], [-400, 48], [-700, 66], [-800, 44], [FLOOR, 58]];
-      for (let k = 0; k + 1 < ring.length; k++) for (let i = 0; i < 16; i++) {
-        const a = i / 8 * Math.PI, b = (i + 1) / 8 * Math.PI, at = ([z, r], t) => [x + r * Math.cos(t), y + r * Math.sin(t), z], n = t => [Math.cos(t), Math.sin(t), 0];
-        quad(at(ring[k + 1], a), at(ring[k + 1], b), at(ring[k], b), at(ring[k], a), 5, [n(a), n(b), n(b), n(a)]);
-      }
+    // Eight legs: a square block, a fluted column that narrows downwards, and a foot.
+    for (const x of [70, W - 70]) for (const y of [90, L * 0.36, L * 0.64, L - 90]) {
+      const box = (h, z0, z1, kind) => { const c = [[-h, -h], [h, -h], [h, h], [-h, h]]; c.forEach((p, i) => { const q = c[(i + 1) % 4]; quad([x + p[0], y + p[1], z0], [x + q[0], y + q[1], z0], [x + q[0], y + q[1], z1], [x + p[0], y + p[1], z1], kind); }); };
+      box(82, -300, -168, 5); box(66, FLOOR, -790, 5);
+      flat(x - 66, y - 66, x + 66, y + 66, -790, 5); flat(x - 82, y - 82, x + 82, y + 82, -300, 5);
+      const turned = [[-300, 62], [-318, 76], [-336, 66], [-350, 70], [-730, 50], [-744, 60], [-764, 62], [-790, 52]], M_ = 96;
+      sheet(Array.from({ length: M_ + 1 }, (_, i) => {
+        const a = i / M_ * 2 * Math.PI, dent = 4.5 * Math.max(0, Math.sin(a * 16));
+        return turned.map(([z, r_]) => { const q = r_ - (z <= -350 && z >= -730 ? dent : 0); return [x + q * Math.cos(a), y + q * Math.sin(a), z]; });
+      }), 5, 1);
     }
     return new Float32Array(out);
   }
@@ -272,7 +394,21 @@
       sizes.forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, stride, off); off += 4 * n; });
       return vao;
     }
+    // The maker's name, as it stands on the panel under the rails.
+    function nameplate() {
+      const c = document.createElement('canvas'), g = c.getContext('2d');
+      c.width = 1024; c.height = 256;
+      g.font = '600 190px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+      g.fillText('Strachan', 512, 132, 980);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
     function build() {
+      nameplate();
       solid = program(SOLID_VS, SOLID_FS); ball = program(BALL_VS, BALL_FS);
       const a = tableMesh(), b = sphereMesh();
       solidMesh = mesh(a, [3, 3, 1]); solidCount = a.length / 7;
@@ -291,7 +427,7 @@
     canvas.addEventListener('webglcontextrestored', () => { build(); broken = false; wake(); });
 
     let balls = [], baulk = 'near', shown = false, mode = 'cue', asked = 0, before = 0;
-    const REST = 1500;           // ms the white must lie still before the camera goes to it
+    const REST = 1500;           // ms all balls must lie still before the camera goes to it
     let waiting = 0, spot = null, fresh = true;   // timer, where the white was last seen to stop, go there at once
     let rolled = true;           // the white has moved, so face the balls again once it stops
     // cam is where the camera is now, goal where it glides to.
@@ -312,8 +448,18 @@
       else Object.assign(goal, { x: W / 2, y: L / 2, yaw: baulk === 'near' ? Math.PI / 2 : -Math.PI / 2, pitch: 0.68, dist: 4900, ahead: -0.18 });
       wake();
     }
-    // The camera holds still while the white rolls, and only walks after it once the white
-    // has rested for a while.
+    // The camera holds still during a shot, and only walks after the white once every ball
+    // has rested for a while. One rolling out of sight may never be seen to stop.
+    const rolling = () => balls.some(b => b.moving && (!b.hidden || b.colour === 'white'));
+    function settle() {
+      clearTimeout(waiting);
+      waiting = setTimeout(() => {
+        waiting = 0;
+        const w = white();
+        if (mode !== 'cue' || !w) return;
+        if (rolling()) settle(); else { stand(w); wake(); }
+      }, REST);
+    }
     function follow() {
       if (mode !== 'cue') return;
       const w = white();
@@ -321,9 +467,9 @@
       if (fresh) { fresh = false; clearTimeout(waiting); waiting = 0; stand(w); if (!w.moving) return; }
       if (w.moving || !spot || Math.hypot(w.x - spot.x, w.y - spot.y) > 15) {
         spot = { x: w.x, y: w.y };
-        clearTimeout(waiting);
-        waiting = setTimeout(() => { waiting = 0; const now = white(); if (mode === 'cue' && now && !now.moving) { stand(now); wake(); } }, REST);
-      } else if (!waiting) stand(w);   // the same place, measured a little better
+        settle();
+      } else if (waiting && rolling()) settle();
+      else if (!waiting) stand(w);   // the same place, measured a little better
     }
     function stand(w) {
       if (Math.hypot(w.x - goal.x, w.y - goal.y) > 40) rolled = true;

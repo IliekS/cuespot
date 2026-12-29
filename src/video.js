@@ -11,6 +11,7 @@
   const SEEK = 3000;    // ms after jumping to another moment while paused, in which balls may have gone
   const CUT = 30;       // average brightness change (0-255) that means another camera
   let stream = null, worker = null, session = 0, embedError = false, captionsOff = false, paused = false, moment = 0, jumped = -Infinity;
+  let tracking = true, afresh = null;       // tracking: off while the user has stopped it; the tab stays shared
   let hand = null, rev = 0, nudge = null;   // corners set by hand for this video, as fractions of the picture
 
   // Video id and start time from any usual form of YouTube link, or null.
@@ -70,6 +71,17 @@
     e.preventDefault(); toggle();
   });
 
+  // Stopping keeps the last positions on the table and the permission to see the tab, so
+  // that starting again needs no new question from the browser.
+  function setTracking(on) {
+    if (on === tracking) return;
+    tracking = on;
+    $('track').textContent = on ? 'Stop tracking' : 'Start tracking';
+    if (on) { if (afresh) { afresh(); app.say('Reading the table…'); } }
+    else { app.setLive(false); app.freeze(); app.say('Tracking stopped. The table keeps the last positions.'); }
+  }
+  $('track').onclick = () => setTracking(!tracking);
+
   // Must be called straight from a click or key press, or the browser refuses.
   async function capture() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia || !window.CropTarget)
@@ -110,7 +122,9 @@
     worker.onerror = e => app.say('The table finder stopped: ' + e.message);
     let before = null, still = 0, last = 0, fixed = false, id = 0, asked = null, shown = null;
     nudge = () => { before = null; still = 0; worker.postMessage({ corners: hand, rev: ++rev }); };
+    afresh = () => { before = shown = null; still = last = 0; worker.postMessage({ restart: true, rev: ++rev }); };
     if (hand) nudge();
+    $('track').hidden = false;
     app.setFrame(v);
     const active = () => mine === session && stream === s;
     app.say('Looking for the table…');
@@ -121,12 +135,12 @@
     // Do not wait for the next look: take the ball rings away as soon as the camera cuts.
     const cuts = setInterval(() => {
       if (!active()) return clearInterval(cuts);
-      if (shown && v.videoWidth) app.setLive(differ(glance(), shown) < CUT);
+      if (tracking && shown && v.videoWidth) app.setLive(differ(glance(), shown) < CUT);
     }, 100);
 
     const grab = () => {
       if (!active()) return;
-      if (!v.videoWidth || v.videoWidth < 200) return setTimeout(grab, PAUSE);
+      if (!tracking || !v.videoWidth || v.videoWidth < 200) return setTimeout(grab, PAUSE);
       // Keep searching a paused picture, but less often. Any change is still seen at once.
       const now = glance();
       const time = performance.now();
@@ -141,8 +155,8 @@
     };
     worker.onmessage = ({ data }) => {
       if (!active()) return;
-      // The corners changed while this look was being made, or are being dragged now.
-      if (data.rev !== rev || app.dragging()) return setTimeout(grab, PAUSE);
+      // Stopped, or the corners changed while this look was being made, or are being dragged now.
+      if (!tracking || data.rev !== rev || app.dragging()) return setTimeout(grab, PAUSE);
       if (data.main) app.placed();
       fixed = data.locked;
       shown = data.main ? asked : null;
@@ -165,7 +179,8 @@
 
   function stop() {
     session++;
-    app.setLive(false); app.setFrame(null); nudge = null;
+    app.setLive(false); app.setFrame(null); nudge = afresh = null;
+    setTracking(true); $('track').hidden = true;
     if (stream) { const s = stream; stream = null; s.getTracks().forEach(t => t.stop()); }
     if (worker) { worker.terminate(); worker = null; }
   }
@@ -183,7 +198,7 @@
   $('map').onclick = capture;
   app.onPicture = close;
   app.onCorners = corners => { hand = corners; if (nudge) nudge(); };
-  $('byHand').onclick = () => { app.placeCorners(); app.say(HOW); };
-  $('refind').onclick = () => { hand = null; app.forget(); app.say('Looking for the table…'); if (nudge) nudge(); };
+  $('byHand').onclick = () => { setTracking(true); app.placeCorners(); app.say(HOW); };
+  $('refind').onclick = () => { setTracking(true); hand = null; app.forget(); app.say('Looking for the table…'); if (nudge) nudge(); };
   window.SnookerVideo = { parseLink, follow: s => { stream = s; follow(s, ++session); } };
 })();

@@ -6,6 +6,7 @@ let rev = 0;
 onmessage = ({ data }) => {
   // Corners set by hand, or null to look for the table again.
   if ('corners' in data) { rev = data.rev; watcher.setCorners(data.corners); return; }
+  if (data.restart) { rev = data.rev; watcher.restart(); return; }
   const t = performance.now(), img = { data: new Uint8ClampedArray(data.pixels), width: data.width, height: data.height };
   let result;
   try { result = watcher.look(img, data.time, data.paused); } catch (e) { result = { failed: String(e) }; }

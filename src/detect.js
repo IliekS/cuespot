@@ -384,7 +384,7 @@
     white: (h, s, v) => ramp(v, 0.8, 1.1) * Math.max(ramp(s, 0.22, 0.14), band(h, 48, 100, 8) * ramp(s, 0.58, 0.48)),
     yellow: (h, s, v) => band(h, 38, 58, 5) * ramp(s, 0.45, 0.55) * ramp(v, 0.9, 1.3),
     green: (h, s, v, shift) => band(h, 120, 184, 8) * ramp(shift, 4, 11) * ramp(s, 0.3, 0.45) * ramp(v, 0.22, 0.35) * ramp(v, 1.4, 1.15),
-    brown: (h, s, v, shift, red) => band(h, Math.max(16, red + 15), 56, 5) * ramp(s, 0.45, 0.58) * ramp(v, 0.25, 0.4) * ramp(v, 1.6, 1.3),
+    brown: (h, s, v, shift, red) => band(h, Math.max(16, red + 13), 56, 5) * ramp(s, 0.45, 0.58) * ramp(v, 0.25, 0.4) * ramp(v, h < 36 ? 2.1 : 1.6, h < 36 ? 1.8 : 1.3),
     blue: (h, s, v) => band(h, 194, 240, 8) * ramp(s, 0.4, 0.55) * ramp(v, 0.3, 0.45),
     pink: (h, s, v) => band(h, -28, 26, 8) * ramp(s, 0.16, 0.22) * ramp(s, 0.76, 0.68) * ramp(v, 0.95, 1.25),
     black: (h, s, v) => ramp(v, 0.42, 0.32),
@@ -393,6 +393,14 @@
   // Pale balls are dark underneath, but some part of them must be bright.
   const EVEN = 0.07;         // brightness varies less than this over a ball-sized patch of cloth
   const FAINT = 0.75;        // how much a cloth-coloured ball must look like the others
+  // Every ball shows the reflection of the lights in the same place. A shadow has none, and
+  // on hair or a cue tip it is elsewhere. Real balls measured: black from 0.46, pink 0.56, white 0.16.
+  const GLINT = 0.55;   // least brightness, in times the cloth's, of the reflection on a black: 0.9 or more on real ones, none on a shadow
+  const LIGHTS = { black: 0.35, pink: 0.2, white: 0.09 };
+  // Hair and skin can have the hue of the reds, but are less pure by at least 0.15 (0 grey, 1
+  // pure) or under half as bright. Real reds differ by up to 0.1, and are never below 0.7.
+  const DULL = 0.13, DIM = 0.6, RED = { pure: 0.8, value: 0, hue: 5 };   // RED: until some have been seen
+  const BROWNER = 12;        // degrees from the hue of the reds; the brown differs by 16 or more
   const PALE = new Set(['white', 'yellow', 'pink']);
   // The underside of a ball is in shadow and reflects the cloth, so its colour is
   // only judged above this line (in ball radii below the centre).
@@ -436,7 +444,7 @@
       for (const c of [...COLOURS, 'red']) g.fit[c] = new Float32Array(n);
       for (const k of ['glare', 'solid', 'dark', 'bright', 'raw', 'core', 'red', 'seen', 'cover']) g[k] = new Uint8Array(n);
       for (const k of ['under', 'luma', 'shine', 'owner']) g[k] = new Float32Array(n);
-      g.bulk = new Int32Array(n); g.darkBulk = new Int32Array(n); g.queue = new Int32Array(n);
+      g.bulk = new Int32Array(n); g.darkBulk = new Int32Array(n); g.queue = new Int32Array(n); g.totals = new Int32Array(n);
     }
     views.set(cam, g);
     return g;
@@ -693,13 +701,15 @@
     // The lights reflect in the same place on every ball, so balls standing alone
     // show what pattern to look for inside a cluster. Coloured balls are compared by
     // their reflections; on white and pink those barely show, so overall shading is used.
-    const learned = { shine: [], luma: [], body: [] }, pattern = quick ? memory.pattern : {}, maps = { shine, luma, body: luma };
+    const learned = { shine: [], luma: [], body: [], spot: [], form: [] }, pattern = quick ? memory.pattern : {}, maps = { shine, luma, body: luma, spot: shine, form: luma };
     const kind = colour => colour === 'white' || colour === 'pink' ? 'luma' : 'shine';
     function learn(p) {
       if (quick) return;                                              // already known
       if (sample(p).some(i => i >= 0 && lip[i])) return;            // partly behind the cushion
       add(p, kind(p.colour));
       if (p.colour === 'brown' || p.colour === 'blue' || p.colour === 'green' || p.colour === 'red') add(p, 'body');
+      if (p.colour !== 'green' && kind(p.colour) === 'shine') add(p, 'spot');    // to place the green by
+      if (p.colour === 'brown' || p.colour === 'blue' || p.colour === 'red') add(p, 'form');
     }
     function add(p, k) {
       const v = sample(p).map(i => i < 0 ? 0 : Math.min(2.5, maps[k][i]));
@@ -755,6 +765,8 @@
           const q = climb(c, p, occlusion);
           if (q.score < threshold) continue;
           if ((likeness(q, balls, kind(c)) ?? 1) < 0.15) continue;      // flat colour: a hand or sleeve
+          if (LIGHTS[c] && (likeness(q, balls, 'shine') ?? 1) < LIGHTS[c]) continue;
+          if (c === 'black' && glint(q) < GLINT) continue;
           if (PALE.has(c) && brightPart(q) < 0.12) continue;
           // Beside something laid over the picture, its colour bleeds into the cloth.
           if (c === 'green' && coveredPart(q) > 0 && (likeness(q, balls, kind(c)) ?? 0) < 0.6) continue;
@@ -838,6 +850,7 @@
     balls.length = 0; owner.fill(Infinity);
     findColours(0.6, false);
     }
+    let typical = RED;
     findColours(0.6, true);
     const reds = findReds();
     for (const b of reds) { balls.push(b); claim(b); }
@@ -845,7 +858,7 @@
     findFaintGreen();
 
     const found = balls.map(b => ({ x: b.x, y: b.y, u: b.u, v: b.v, r: b.r }));
-    const settled = balls.map(b => b.kept ? b : checked(b, settle(b))).map(({ x, y, u, v, r }) => ({ x, y, u, v, r }));
+    const settled = balls.map(b => b.kept ? b : b.colour === 'green' ? aligned(b, checked(b, settle(b))) : checked(b, settle(b))).map(({ x, y, u, v, r }) => ({ x, y, u, v, r }));
     balls.forEach((b, i) => Object.assign(b, settled[i]));
     const drop = new Set();
     balls.forEach((a, i) => balls.forEach((b, j) => {
@@ -900,7 +913,7 @@
         const k = 4 * ((y + y0) * width + x + x0), o = 4 * (y * w + x);
         for (let c = 0, n = 4 * Math.min(BLOCK, w - x); c < n; c++) memory.pixels[o + c] = data[k + c];
       }
-      Object.assign(memory, { view, cloth, redHue, plain, pattern, result, balls: balls.map(({ colour, x, y, u, v, r, score }) => ({ colour, x, y, u, v, r, score })) });
+      Object.assign(memory, { view, cloth, redHue, typical, plain, pattern, result, balls: balls.map(({ colour, x, y, u, v, r, score }) => ({ colour, x, y, u, v, r, score })) });
     }
     return result;
 
@@ -969,6 +982,28 @@
     function checked(b, q) {
       if (Math.hypot(q.u - b.u, q.v - b.v) < 0.3 * b.r) return q;
       return score(fit[b.colour], q, false) < score(fit[b.colour], b, false) - 0.1 ? b : q;
+    }
+    // The top of the green can be exactly as bright as the cloth, and then its outline (q) is
+    // found too high. Its reflection and dark underside sit where they do on every other
+    // ball: where those do not agree with the outline, they decide.
+    function aligned(b, q) {
+      const others = balls.filter(o => o !== b);
+      if (!pattern.spot || !pattern.form || (likeness(q, others, 'spot') ?? 1) > 0.5) return q;
+      const alike = p => Math.min(likeness(p, others, 'spot') ?? 0, 0.3 + 0.7 * (likeness(p, others, 'form') ?? 0));
+      let best = q, top = 0.6;
+      for (const k of [0, 0.35, 0.7, -0.35]) {
+        let p = place(b.u, b.v + k * b.r), s = p ? alike(p) : 0;
+        if (!p) continue;
+        for (let d = b.r / 4; d > 0.12; d /= 2) for (let moved = true, n = 0; moved && n < 8; n++) {
+          moved = false;
+          for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const q = place(p.u + x * d, p.v + y * d), t = q ? alike(q) : s;
+            if (t > s + 1e-6) { p = q; s = t; moved = true; }
+          }
+        }
+        if (s > top && Math.hypot(p.u - b.u, p.v - b.v) < b.r) { best = p; top = s; }
+      }
+      return best;
     }
     function settle(b) {
       // A first guess that sits off the ball finds little outline, so try beside it too.
@@ -1050,6 +1085,45 @@
 
     // Reds touch each other, so fit a whole set of equal-sized discs to the red
     // area at once. Discs may overlap in the image but not on the table.
+    // Colour of the lit part, without the reflection.
+    function toneOf(p, nearer) {
+      let r = 0, g = 0, b = 0, n = 0;
+      for (const [x, y] of DISC) {
+        if (y > 0.35 || x * x + y * y > 0.64) continue;
+        const u = Math.floor(p.u + x * p.r), v = Math.floor(p.v + y * p.r);
+        if (u < 0 || v < 0 || u >= w || v >= h || lip[v * w + u]) continue;
+        if (nearer.some(q => q !== p && q.y < p.y && Math.hypot(q.u - u, q.v - v) < q.r)) continue;
+        const k = pixel(v * w + u);
+        if (Math.min(data[k], data[k + 1], data[k + 2]) > 110) continue;
+        r += data[k]; g += data[k + 1]; b += data[k + 2]; n++;
+      }
+      if (n < 6) return null;
+      const [hue, pure, value] = hsv(r / n, g / n, b / n);
+      return { hue: turn(hue), pure, value };
+    }
+    // How much the brightest spot on the upper part stands out, in times the cloth's brightness.
+    function glint(p) {
+      const seen = [];
+      let all = 0;
+      for (const [x, y] of DISC) {
+        if (y > 0.4 || x * x + y * y > 0.6) continue;
+        const u = Math.floor(p.u + x * p.r), v = Math.floor(p.v + y * p.r);
+        all++;
+        if (u >= 0 && v >= 0 && u < w && v < h && !lip[v * w + u] && owner[v * w + u] >= p.y - R) seen.push(luma[v * w + u]);
+      }
+      if (seen.length < 0.6 * all) return Infinity;   // the reflection may be hidden
+      seen.sort((a, b) => a - b);
+      return seen[Math.floor(0.97 * seen.length)] - seen[seen.length >> 1];
+    }
+    // Something other than cloth all around part of the ball.
+    function crowded(p) {
+      let n = 0;
+      for (const [a, b] of FAR) {
+        const x = Math.floor(p.u + a * p.r), y = Math.floor(p.v + b * p.r);
+        if (x >= 0 && y >= 0 && x < w && y < h && !plain[y * w + x] && !lip[y * w + x]) n++;
+      }
+      return n > 0.3 * FAR.length;
+    }
     function findReds() {
       const m = fit.red, others = balls.slice();
       const red = view.red;        // 1 red, 2 don't care (hidden, glare or shaded)
@@ -1089,6 +1163,26 @@
         if (set.length === 1 && set[0].score > 0.9 && set[0].seen > 0.5) learn(set[0]);
         out.push(...set);
       }
+      // Dull or dark ones that are not lying on clear cloth are hair, a hand or a sleeve.
+      for (const b of out) b.tone = toneOf(b, out);
+      const sure = out.filter(b => b.like > 0.5 && b.score > 0.75 && b.tone).map(b => b.tone).sort((a, b) => b.pure - a.pure);
+      if (!quick || !memory.typical) {
+        const top = sure.slice(0, Math.ceil(sure.length / 2)), mid = k => top.map(t => t[k]).sort((a, b) => a - b)[top.length >> 1];
+        typical = top.length && top[0].pure > RED.pure - DULL ? { pure: mid('pure'), value: mid('value'), hue: mid('hue') } : memory && memory.typical || RED;
+      } else typical = memory.typical;
+      // They can hide each other's colour, so look again after taking some away.
+      for (let k = out.length - 1, taken = false; k >= 0 || taken; k--) {
+        if (k < 0) { k = out.length; taken = false; for (const b of out) b.tone ||= toneOf(b, out); continue; }
+        const t = out[k].tone;
+        if (!t) continue;
+        const dull = Math.max(0, typical.pure - t.pure) / DULL, dark = typical.value && !shaded(Math.floor(out[k].v) * w + Math.floor(out[k].u)) ? Math.max(0, 1 - t.value / typical.value) / (1 - DIM) : 0;
+        if ((dull + dark > 1.35 || dark > 1.1) && crowded(out[k])) { out.splice(k, 1); taken = true; }
+      }
+      // Some browns are nearly red: the one ball clearly browner than the reds is the brown.
+      if (!others.some(b => b.colour === 'brown')) {
+        const odd = out.filter(b => b.tone && b.like > 0.6 && b.tone.hue > typical.hue + BROWNER && b.tone.hue < 56 && b.tone.pure < typical.pure).sort((a, b) => b.tone.hue - a.tone.hue)[0];
+        if (odd) odd.colour = 'brown';
+      }
       // If there are too many, those without the lights' reflection in the right place go first.
       out.sort((a, b) => b.score + b.like - a.score - a.like);
       const kept = [], room = 15 - others.filter(b => b.colour === 'red').length;
@@ -1108,18 +1202,37 @@
             for (let x = xa; x <= xb; x++) fn(y * w + x);
           }
         };
-        const add = (p, d) => each(p, i => { cover[i] += d; });
+        // Running totals along each row of what a disc would gain there, so that a disc is
+        // added up from two numbers a row. Only around this group; nothing further out is reached.
+        const { totals } = view, wide = Math.ceil(4 * size0);
+        let left = w, right = 0, top = h, bottom = 0;
+        for (const i of px) { const x = i % w, y = (i / w) | 0; if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; if (y > bottom) bottom = y; }
+        left = Math.max(1, left - wide); right = Math.min(w - 1, right + wide); top = Math.max(0, top - wide); bottom = Math.min(h - 1, bottom + wide);
+        const sumRow = (y, from) => {
+          let sum = from > left ? totals[y * w + from - 1] : (totals[y * w + left - 1] = 0);
+          for (let i = y * w + Math.max(from, left), end = y * w + right; i <= end; i++) totals[i] = sum += cover[i] ? 0 : red[i] === 1 ? 5 : red[i] === 0 ? -6 : 0;
+        };
+        const sumAll = () => { for (let y = top; y <= bottom; y++) sumRow(y, left); };
+        const add = (p, d) => {
+          each(p, i => { cover[i] += d; });
+          for (let y = Math.max(top, Math.floor(p.v - p.r)), end = Math.min(bottom, Math.ceil(p.v + p.r)); y <= end; y++) sumRow(y, Math.min(right, Math.max(left, Math.floor(p.u - p.r) - 1)));
+        };
+        sumAll();
         // Benefit of a disc given the others: red it newly explains, less what it wrongly covers.
-        const gain = (p, set) => {
-          let good = 0, bad = 0;
-          const r = p.r, ya = Math.max(0, Math.floor(p.v - r)), yb = Math.min(h - 1, Math.ceil(p.v + r));
+        const explained = p => {
+          let sum = 0;
+          const r = p.r, ya = Math.max(top, Math.floor(p.v - r)), yb = Math.min(bottom, Math.ceil(p.v + r));
           for (let y = ya; y <= yb; y++) {
             const half = r * r - (y + 0.5 - p.v) ** 2;
             if (half <= 0) continue;
-            const s = Math.sqrt(half), xa = Math.max(0, Math.ceil(p.u - s - 0.5)), xb = Math.min(w - 1, Math.floor(p.u + s - 0.5));
-            for (let i = y * w + xa, end = y * w + xb; i <= end; i++) if (!cover[i]) { if (red[i] === 1) good++; else if (red[i] === 0) bad++; }
+            const s = Math.sqrt(half), xa = Math.max(left, Math.ceil(p.u - s - 0.5)), xb = Math.min(right, Math.floor(p.u + s - 0.5));
+            if (xb >= xa) sum += totals[y * w + xb] - totals[y * w + xa - 1];
           }
-          return (good - 1.2 * bad) / area(p) + LIGHT * (likeness(p, set, 'shine', others) ?? 0);
+          return sum / 5 / area(p);
+        };
+        const gain = (p, set, shown = explained(p)) => {
+          if (shown + LIGHT < COST) return shown;     // no reflection could make up for this
+          return shown + LIGHT * (likeness(p, set, 'shine', others) ?? 0);
         };
         const edge = p => {
           let n = 0;
@@ -1139,7 +1252,7 @@
         }
         for (const i of near) {
           const x = i % w, y = (i / w) | 0;
-          if (x % step || y % step) continue;
+          if (x % step || y % step || (step === 1 && (x + y) % 2)) continue;
           const p = place(x + 0.5, y + 0.5);
           if (p && !clash(p, others, 2 * R - 18)) cands.push(p);
         }
@@ -1182,15 +1295,26 @@
         };
         const grow = (set, edgeWeight) => {
           while (set.length < 15) {
-            let best = null, bs = -Infinity;
-            for (const p of cands) {
-              if (clash(p, set, MIN_GAP)) continue;
-              if (!p.known) { p.gain = gain(p, set); p.edge = p.gain < COST ? 0 : edge(p); p.known = true; }
+            let best = null, bs = -Infinity, first = null, enough = -Infinity;
+            const know = p => { p.gain = gain(p, set, p.shown); p.edge = p.gain < COST ? 0 : edge(p); p.known = true; };
+            const free = cands.filter(p => !clash(p, set, MIN_GAP));
+            for (const p of free) { if (!p.known) p.shown = explained(p); if (!first || p.shown > first.shown) first = p; }
+            // One good disc spares the reflection check for all that could not beat it.
+            if (first) { if (!first.known) know(first); if (first.gain >= COST) enough = first.gain - edgeWeight * first.edge; }
+            for (const p of free) {
+              if (!p.known) { if (p.shown + LIGHT < enough) continue; know(p); }
               if (p.gain < COST) continue;
               const s = p.gain - edgeWeight * p.edge;
               if (s > bs) { bs = s; best = p; }
             }
             if (!best) break;
+            // The candidates lie apart, so look right beside the best one too.
+            for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const q = place(best.u + a, best.v + b);
+              if (!q || clash(q, set, MIN_GAP) || clash(q, others, 2 * R - 18)) continue;
+              const s = gain(q, set) - edgeWeight * edge(q);
+              if (s > bs) { bs = s; best = q; }
+            }
             touch(best, set);
             set.push({ u: best.u, v: best.v, x: best.x, y: best.y, r: best.r, rest: false }); add(best, 1);
           }
@@ -1200,7 +1324,7 @@
         const big = px.length > 0.8 * area(cands[0]);   // only the lit part of a ball counts as red
         for (const ew of big ? [0.6, 0.3, 1, 0.1] : [0.5]) {
           for (const p of best0) touch(p, []);
-          cover.fill(0);
+          cover.fill(0); sumAll();
           const set = [];
           grow(set, ew); relax(set);
           // Remove weak discs, then see whether a better one now fits the gap.
@@ -1227,7 +1351,7 @@
             if (red[i] === 1 && !nearer.some(b => (b.u - x) ** 2 + (b.v - y) ** 2 < b.r * b.r)) own++;
           });
           return { ...p, colour: 'red', score: n ? good / n : 0, seen: n / area(p), own: own / area(p), like: likeness(p, [...best, ...others].filter(b => b !== p)) ?? 0 };
-        }).filter(p => !(pink && (Math.hypot(p.x - pink.x, p.y - pink.y) < 2 * R - 12 || (p.like < 0.8 && Math.hypot(p.u - pink.u, p.v - pink.v) < 1.2 * p.r)))   // two balls cannot overlap, and a real one shows its reflection
+        }).filter(p => !(pink && (Math.hypot(p.x - pink.x, p.y - pink.y) < 2 * R - 12 || (p.like < 0.76 && Math.hypot(p.u - pink.u, p.v - pink.v) < 1.2 * p.r)))   // two balls cannot overlap, and a real one shows its reflection
           && p.score > 0.6 && p.seen > 0.25 && p.own > 0.15          // must explain some red itself
           && !(p.like < 0.42 && surrounded(p, true)) && !(p.like < 0.65 && besideBody(p)));                               // skin on an arm or hand
       }

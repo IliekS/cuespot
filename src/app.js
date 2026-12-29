@@ -505,6 +505,8 @@
     noLines() { $('lines').disabled = true; $('lines').title = 'Lines over the video need Chrome or Edge 132 or newer'; drawOverlay(); },
     // Off while the picture shows something other than the table that was found.
     setLive(on) { if (state.live !== on) { state.live = on; drawOverlay(); } },
+    // Balls caught rolling stay where they were last seen.
+    freeze() { for (const b of state.balls) b.moving = false; drawTable(); },
     showTable({ balls, baulk, corners, shift, width, height }) {
       if (!state.cam) setTimeout(() => app.setFrame(state.frame));
       if (photo.width !== width || photo.height !== height) { photo.width = width; photo.height = height; }

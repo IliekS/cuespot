@@ -6,6 +6,15 @@ let failed = 0;
 const check = (ok, text) => { console.log((ok ? 'ok      ' : 'FAILED  ') + text); if (!ok) failed++; };
 const reds = t => t.balls.filter(b => b.colour === 'red').length, has = (t, c) => t.balls.find(b => b.colour === c);
 
+// A shadow looks like a blurred black ball, so once the black is potted a shadow elsewhere is not it.
+for (const [far, text] of [[1300, 'a shadow far from where the black was is not taken for it'], [200, 'a blurred black close to where it was is followed']]) {
+  const t = S.createTracker(), black = { colour: 'black', x: 889, y: 324 }, blur = { x: 889, y: 324 + far, like: { black: 1 } };
+  let now = 0;
+  for (let i = 0; i < 8; i++) t.update([black], () => 'clear', now += 60);
+  const b = t.update([], () => 'clear', now += 130, () => [blur]).balls.find(b => b.colour === 'black');
+  check(far > 1000 ? !b || b.y === 324 : b && b.y === blur.y, text);
+}
+
 // Tracker alone, on made-up balls.
 {
   const all = [{ colour: 'red', x: 500, y: 500 }, { colour: 'red', x: 900, y: 900 }, { colour: 'blue', x: 889, y: 1784 }], t = S.createTracker(), never = () => 'hidden', always = () => 'clear';

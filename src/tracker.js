@@ -84,11 +84,12 @@
         return Math.hypot(k.x + k.vx * dt - b.x, k.y + k.vy * dt - b.y);
       }));
 
-      // A ball that left its place may be too blurred to be known by itself.
+      // A ball that left its place may be too blurred to be known by itself. A blurred black
+      // looks just like a shadow, so it counts only close to where the black was.
       const away = known.filter(k => !seen.has(k) && (k.moving || left.get(k) === 'clear' || left.get(k) === 'gone'));
       if (away.length) match(streaks(away.some(k => k.colour === 'black')).flatMap(b => away.map(k => {
         const d = gap(k, b), dt = now - k.seen, miss = Math.hypot(k.x + k.vx * dt - b.x, k.y + k.vy * dt - b.y);
-        const far = d < SAME || d > reach(k.seen) || !(b.like[k.colour] > 0.8) || (k.moving ? miss > 0.6 * d + 3 * R : left.get(k) === 'gone' && d > 12 * R);
+        const far = d < SAME || d > reach(k.seen) || !(b.like[k.colour] > 0.8) || (k.moving ? miss > 0.6 * d + 3 * R : (left.get(k) === 'gone' || k.colour === 'black') && d > 12 * R);
         return { b, k, d: far ? Infinity : miss + 1000 * (1 - b.like[k.colour]) };
       })).filter(p => p.d < Infinity));
 
@@ -258,8 +259,10 @@
       last = { balls, baulk, corners: inPixels(corners, width, height), shift, width, height };
       return { main: true, full: found.full, moving, locked, byHand, table: last };
     }
+    // After a break the balls may be anywhere, but the table is still in the same place.
+    function restart() { tracker.reset(); memory = last = null; }
     if (hand) setCorners(hand);
-    return { look, setCorners };
+    return { look, setCorners, restart };
   }
 
   Object.assign(S, { isMainView, createTracker, createWatcher });
