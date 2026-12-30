@@ -96,7 +96,7 @@
     const mine = ++session;
     let s;
     try {
-      s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, cursor: 'never' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' });
+      s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, width: { max: WIDTH }, height: { max: WIDTH * 9 / 16 }, cursor: 'never' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' });
     } catch (e) {
       $('map').hidden = false;
       return app.say(e.name === 'NotAllowedError' ? 'The 2D table needs permission to see this tab. Choose Map the table, then Allow.' : 'The browser could not share this tab: ' + e.message);
@@ -149,7 +149,7 @@
 
   function follow(s, mine) {
     const v = document.createElement('video'), c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
-    const tiny = document.createElement('canvas'), tg = tiny.getContext('2d', { willReadFrequently: true });
+    const tiny = document.createElement('canvas'), tg = tiny.getContext('2d', { willReadFrequently: false });   // or the whole picture is fetched from the graphics card each time
     tiny.width = 96; tiny.height = 54;
     v.muted = true; v.srcObject = s; v.play();
     // Browsers keep old copies of worker files even when the page is reloaded.
@@ -177,28 +177,40 @@
     const active = () => mine === session && stream === s;
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(arrived);
     app.say('Looking for the table…');
-    const glance = () => { tg.drawImage(v, ...box(), 0, 0, 96, 54); return tg.getImageData(0, 0, 96, 54).data; };
+    let glanced = 0, latest = null;
+    const glance = () => { tg.drawImage(v, ...box(), 0, 0, 96, 54); glanced = performance.now(); return latest = tg.getImageData(0, 0, 96, 54).data; };
+    const lately = () => latest && performance.now() - glanced < 100 ? latest : glance();   // each one takes time
     const differ = (a, b) => { let d = 0; for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]); return d / (a.length / 2); };
     // One small ball rolling changes only a spot or two of the picture.
     const stirs = (a, b) => { for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) > 16) return true; return false; };
     // Do not wait for the next look: take the ball rings away as soon as the camera cuts.
     const cuts = setInterval(() => {
       if (!active()) return clearInterval(cuts);
-      if (tracking && shown && v.videoWidth) app.setLive(differ(glance(), shown) < CUT);
+      if (tracking && shown && v.videoWidth) app.setLive(differ(lately(), shown) < CUT);
     }, 100);
 
     // Shares of the picture this close show the same thing.
     const near = (a, b) => a && b && a.every((q, i) => Math.abs(q - b[i]) < 0.03);
     function use(next) {
-      part = next; before = shown = asked = null; still = 0; fixed = seeking = false; lost = performance.now(); hand = null;
+      part = next; before = shown = asked = latest = null; still = 0; fixed = seeking = false; lost = performance.now(); hand = null;
       app.forget(); frame(v);
       worker.postMessage({ corners: null, rev: ++rev });
     }
-    function scan() {
-      const k = Math.min(1, 1600 / v.videoWidth), w = c.width = Math.round(v.videoWidth * k), h = c.height = Math.round(v.videoHeight * k);
-      g.drawImage(v, 0, 0, w, h);
+    // Hands the part `from` of the picture to the worker, w by h. Reading its pixels is slow, and
+    // would hold up everything that moves on the page, so the worker does that where it can.
+    function send(message, from, w, h) {
+      Object.assign(message, { width: w, height: h });
+      if (window.VideoFrame && window.OffscreenCanvas) {
+        try { const picture = new VideoFrame(v); return worker.postMessage({ ...message, picture, from }, [picture]); } catch { /* the slow way */ }
+      }
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      g.drawImage(v, ...from, 0, 0, w, h);
       const pixels = g.getImageData(0, 0, w, h).data.buffer;
-      worker.postMessage({ scan: true, pixels, width: w, height: h }, [pixels]);
+      worker.postMessage({ ...message, pixels }, [pixels]);
+    }
+    function scan() {
+      const k = Math.min(1, 1600 / v.videoWidth), w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
+      send({ scan: true }, [0, 0, v.videoWidth, v.videoHeight], w, h);
     }
     function scanned(found) {
       const now = performance.now();
@@ -235,13 +247,11 @@
       if (!before || differ(now, before) >= 0.15 || stirs(now, before)) { before = now; still = time; }
       if (fixed && time - still > STILL && time - last < IDLE) return setTimeout(grab, PAUSE);
       const from = box(), k = Math.min(1, WIDTH / from[2]), w = Math.round(from[2] * k), h = Math.round(from[3] * k);
-      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-      g.drawImage(v, ...from, 0, 0, w, h);
       // A ball's speed is only right with the time the picture was taken, not when it is read.
-      const at = Math.max(seen + 1, fresh && taken ? taken : time);
+      // After a stall the picture is newer than the last one that was announced.
+      const at = Math.max(seen + 1, fresh && taken && time - taken < 120 ? taken : time - 25);
       asked = now; last = time; seen = at; fresh = false;
-      const pixels = g.getImageData(0, 0, w, h).data.buffer;
-      worker.postMessage({ id: ++id, time: at, pixels, width: w, height: h, paused: paused && time - jumped > SEEK }, [pixels]);
+      send({ id: ++id, time: at, paused: paused && time - jumped > SEEK }, from, w, h);
     };
     worker.onmessage = ({ data }) => {
       if (!active()) return;
@@ -252,7 +262,7 @@
       if (data.main) app.placed();
       fixed = data.locked;
       shown = data.main ? asked : null;
-      app.setLive(!!data.main && differ(glance(), shown) < CUT);
+      app.setLive(!!data.main && differ(lately(), shown) < CUT);
       if (data.table) app.showTable(data.table, data.time);
       pause = data.main && data.moving ? ROLLING : PAUSE;
       if (!embedError) app.say(data.failed ? 'This picture could not be read: ' + data.failed : describe(data));

@@ -59,7 +59,7 @@ Open, drop or paste a full, uncropped frame from the main camera. This also work
 - `src/button.js` takes YouTube's play or pause button and progress bar off the picture as far as possible, and marks what they hide.
 - `src/tracker.js` rejects other camera views and turns many looks at the table into one steady set of balls. `src/worker.js` runs it in the background.
 - `src/video.js` plays the YouTube link and captures the player, or shows the tab or window that is shared.
-- `src/motion.js` makes the balls roll steadily between looks. The table is shown a fraction of a second after the video, so that there is nearly always a later look to move towards.
+- `src/motion.js` makes the balls roll steadily between looks. The table is shown a fraction of a second after the video, so that each ball can follow a smooth line through the looks before and after it.
 - `src/table3d.js` draws the table in 3D with WebGL. The table is modelled on the Strachan ones used at tournaments.
 - `src/demo.js` draws synthetic frames for the example button and the test.
 

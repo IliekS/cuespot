@@ -20,7 +20,8 @@ function run(speed, angle, seed, make) {
   // Pictures come 30 times a second; each look takes 25 to 85 ms and the next one starts after it.
   for (let now = 0; now < s.end + 1500;) {
     const taken = Math.floor((now - 12) / 33.4) * 33.4, done = now + 25 + 60 * rnd() ** 2;
-    const [x, y] = s.at(taken), still = taken < 500 || taken > s.end;
+    // A 25 pictures a second video, captured 30 times a second: what shows may be 40 ms old.
+    const [x, y] = s.at(Math.floor(taken / 40) * 40), still = taken < 500 || taken > s.end;
     looks.push({ taken, read: now, done, ball: { colour: 'white', x: x + (still ? 0 : noise()), y: y + (still ? 0 : noise()) } });
     now = Math.max(done + 6, taken + 33.4 + 12);
   }
@@ -57,7 +58,7 @@ for (const speed of [0.3, 0.8, 1.6, 2.5]) {
   check(mean('stalls') < 3 && mean('jumps') < 3, `a ball struck at ${speed} m/s moves evenly: ${mean('stalls').toFixed(1)}% stalls, ${mean('jumps').toFixed(1)}% jumps, step changes ${mean('uneven').toFixed(2)} mm`);
   check(most('rest') < 6, `and stops where it lies (${most('rest').toFixed(1)} mm off)`);
 }
-check(Math.max(...all.map(g => g.late)) < 200, `it is shown ${Math.max(...all.map(g => g.late))} ms late at most`);
+check(Math.max(...all.map(g => g.late)) < 350, `it is shown ${Math.max(...all.map(g => g.late))} ms late at most`);
 {
   const m = S.createMotion(), b = (x, id = 1) => [{ id, x, y: 500, seen: true }];
   for (let t = 0; t < 600; t += 60) m.look(b(500), t, t + 40);

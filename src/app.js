@@ -263,15 +263,18 @@
   let glide = null, moving = 0;       // glide: where to draw a ball, while a video plays
   const motion = S.createMotion();
   function halt() { state.playing = false; glide = null; motion.reset(); }
-  function animate() {
-    moving = 0;
+  let frame = 0;                      // the last screen refresh that was drawn for
+  function animate(now = performance.now()) {
+    moving = 0; frame = now;
     if (!state.playing) return;
-    const { spots, busy } = motion.at(performance.now());
+    const { spots, busy } = motion.at(now);
     glide = b => spots.get(b.id) || [b.x, b.y]; drawTable();
     if (busy) moving = requestAnimationFrame(animate);
   }
   function glideTo(balls, time) {
-    motion.look(balls, time, performance.now());
+    // Counted from the refresh too: the time shown must not run ahead of the next one.
+    const now = performance.now();
+    motion.look(balls, time, moving && now - frame < 50 ? Math.max(frame, time) : now);
     state.playing = true;
     if (!moving) animate();
   }
