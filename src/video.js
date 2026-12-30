@@ -1,4 +1,5 @@
-// Plays a YouTube link and keeps the 2D table up to date beside it. A web page may not
+// Plays a YouTube link, or shows another tab or window that the user shares, and keeps the
+// 2D table up to date beside it. A web page may not
 // read an embedded YouTube video, so the page captures its own tab, cropped to the
 // player, after the browser has asked for permission. Nothing is recorded or sent.
 (function () {
@@ -11,10 +12,14 @@
   const IDLE = 500;     // ms between looks at a paused picture, once the table has been placed
   const HOW = 'Pause on the main camera view, then drag the four corners to where the cushion edges meet.';
   const SEEK = 3000;    // ms after jumping to another moment while paused, in which balls may have gone
+  const AGAIN = 5000;   // ms without the table before a shared page is searched for it, in case it was scrolled
+  const MOVED = 2500;   // ms it must then be seen in another place
+  const WHOLE = [0, 0, 1, 1];
   const CUT = 30;       // average brightness change (0-255) that means another camera
   let stream = null, worker = null, session = 0, embedError = false, captionsOff = false, paused = false, moment = 0, jumped = -Infinity;
   let tracking = true, afresh = null;       // tracking: off while the user has stopped it; the tab stays shared
-  let hand = null, rev = 0, nudge = null;   // corners set by hand for this video, as fractions of the picture
+  let shared = false, part = WHOLE;         // another tab or window, and the part of it with the table
+  let hand = null, rev = 0, nudge = null, search = null;   // corners set by hand for this video, as fractions of the picture
 
   // Video id and start time from any usual form of YouTube link, or null.
   function parseLink(text) {
@@ -114,6 +119,34 @@
     follow(s, mine);
   }
 
+  // Any other player: the user picks the tab or window it runs in. Its sound stays there.
+  async function share() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia)
+      return app.say('Sharing a video needs a browser on a computer, and the page opened from a local server. See the README.');
+    let s;
+    try {
+      s = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: 'browser', frameRate: 30, width: { max: 2560 }, height: { max: 1440 }, cursor: 'never' }, audio: false, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', monitorTypeSurfaces: 'include' });
+    } catch (e) {
+      return app.say(e.name === 'NotAllowedError' ? 'Nothing was shared. Choose Share any video, then pick the tab or window that plays the match.' : 'The browser could not share that: ' + e.message);
+    }
+    watch(s);
+  }
+  function watch(s) {
+    close(); hand = null; shared = true; paused = false; part = WHOLE;
+    app.videoMode(true, 'stream');
+    document.body.classList.add('shared');
+    stream = s;
+    s.getVideoTracks()[0].onended = () => { if (stream === s) { stop(); $('map').hidden = false; app.say('Sharing stopped. The table keeps the last positions.'); } };
+    follow(s, ++session);
+  }
+  // Shows just that part of the shared picture, in its own shape.
+  function frame(v) {
+    const [x, y, w, h] = part;
+    $('player').style.aspectRatio = `${w * v.videoWidth} / ${h * v.videoHeight}`;
+    Object.assign(v.style, { width: 100 / w + '%', height: 100 / h + '%', left: -100 * x / w + '%', top: -100 * y / h + '%' });
+    app.setFrame(v, part);
+  }
+
   function follow(s, mine) {
     const v = document.createElement('video'), c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
     const tiny = document.createElement('canvas'), tg = tiny.getContext('2d', { willReadFrequently: true });
@@ -121,6 +154,7 @@
     v.muted = true; v.srcObject = s; v.play();
     // Browsers keep old copies of worker files even when the page is reloaded.
     worker = new Worker('src/worker.js?' + Date.now());
+    rev = 0;                    // a new worker counts from the start too
     worker.onerror = e => app.say('The table finder stopped: ' + e.message);
     let before = null, still = 0, last = 0, seen = 0, fixed = false, id = 0, asked = null, shown = null, pause = PAUSE;
     // When the picture now showing was taken, and whether it has been looked at.
@@ -135,11 +169,15 @@
     afresh = () => { before = shown = null; still = last = 0; worker.postMessage({ restart: true, rev: ++rev }); };
     if (hand) nudge();
     $('track').hidden = false;
-    app.setFrame(v);
+    app.setFrame(v, part);
+    if (shared) $('player').replaceChildren(v);
+    const box = () => [part[0] * v.videoWidth, part[1] * v.videoHeight, part[2] * v.videoWidth, part[3] * v.videoHeight];
+    // Searching a shared page: until the table has been seen in the same part twice.
+    let seeking = shared, guess = null, guessed = 0, lost = performance.now(), size = '', dark = 0, since = performance.now();
     const active = () => mine === session && stream === s;
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(arrived);
     app.say('Looking for the table…');
-    const glance = () => { tg.drawImage(v, 0, 0, 96, 54); return tg.getImageData(0, 0, 96, 54).data; };
+    const glance = () => { tg.drawImage(v, ...box(), 0, 0, 96, 54); return tg.getImageData(0, 0, 96, 54).data; };
     const differ = (a, b) => { let d = 0; for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]); return d / (a.length / 2); };
     // One small ball rolling changes only a spot or two of the picture.
     const stirs = (a, b) => { for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) > 16) return true; return false; };
@@ -149,18 +187,56 @@
       if (tracking && shown && v.videoWidth) app.setLive(differ(glance(), shown) < CUT);
     }, 100);
 
+    // Shares of the picture this close show the same thing.
+    const near = (a, b) => a && b && a.every((q, i) => Math.abs(q - b[i]) < 0.03);
+    function use(next) {
+      part = next; before = shown = asked = null; still = 0; fixed = seeking = false; lost = performance.now(); hand = null;
+      app.forget(); frame(v);
+      worker.postMessage({ corners: null, rev: ++rev });
+    }
+    function scan() {
+      const k = Math.min(1, 1600 / v.videoWidth), w = c.width = Math.round(v.videoWidth * k), h = c.height = Math.round(v.videoHeight * k);
+      g.drawImage(v, 0, 0, w, h);
+      const pixels = g.getImageData(0, 0, w, h).data.buffer;
+      worker.postMessage({ scan: true, pixels, width: w, height: h }, [pixels]);
+    }
+    function scanned(found) {
+      const now = performance.now();
+      if (!found || !seeking && near(found, part)) { guess = null; if (!seeking) lost = now; }   // not to be seen, or where it was
+      else if (!near(found, guess)) { guess = found; guessed = now; }
+      // Another camera may show the table for a moment, so do not leave a known place at once.
+      else if (seeking || now - guessed > MOVED) use(found);
+      setTimeout(grab, seeking || guess ? 150 : PAUSE);
+    }
+
+    search = () => { since = performance.now(); use(WHOLE); seeking = true; guess = null; };
+
     const grab = () => {
       if (!active()) return;
       if (!tracking || !v.videoWidth || v.videoWidth < 200) return setTimeout(grab, PAUSE);
+      if (shared) {
+        // The window was resized or another tab was picked: what was known no longer holds.
+        const now = v.videoWidth + 'x' + v.videoHeight;
+        if (size !== now) { const first = !size; size = now; if (first) frame(v); else search(); }
+        if (!hand && !app.placing() && (seeking || performance.now() - lost > AGAIN)) {
+          if (seeking) {
+            const seen = glance();
+            dark = seen.every((q, i) => i % 4 === 3 || q < 12) ? dark + 1 : 0;
+            app.say(dark > 20 ? 'The shared picture is black. Many paid services protect their video, and then it cannot be read here.'
+              : 'Looking for the table… It must be seen from the main camera, with the whole table in view.' + (performance.now() - since > 12000 ? ' Making the player larger, or full screen, can help.' : ''));
+          }
+          return scan();
+        }
+      }
       if (v.requestVideoFrameCallback && !fresh && performance.now() - last < SAME) return setTimeout(grab, 4);
       // Keep searching a paused picture, but less often. Any change is still seen at once.
       const now = glance();
       const time = performance.now();
       if (!before || differ(now, before) >= 0.15 || stirs(now, before)) { before = now; still = time; }
       if (fixed && time - still > STILL && time - last < IDLE) return setTimeout(grab, PAUSE);
-      const k = Math.min(1, WIDTH / v.videoWidth), w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
+      const from = box(), k = Math.min(1, WIDTH / from[2]), w = Math.round(from[2] * k), h = Math.round(from[3] * k);
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-      g.drawImage(v, 0, 0, w, h);
+      g.drawImage(v, ...from, 0, 0, w, h);
       // A ball's speed is only right with the time the picture was taken, not when it is read.
       const at = Math.max(seen + 1, fresh && taken ? taken : time);
       asked = now; last = time; seen = at; fresh = false;
@@ -169,6 +245,8 @@
     };
     worker.onmessage = ({ data }) => {
       if (!active()) return;
+      if (data.scan) return data.rev !== rev || !tracking || app.dragging() || app.placing() || hand ? setTimeout(grab, PAUSE) : scanned(data.part);
+      if (data.main) lost = performance.now();
       // Stopped, or the corners changed while this look was being made, or are being dragged now.
       if (!tracking || data.rev !== rev || app.dragging()) return setTimeout(grab, PAUSE);
       if (data.main) app.placed();
@@ -194,26 +272,31 @@
 
   function stop() {
     session++;
-    app.setLive(false); app.setFrame(null); nudge = afresh = null;
+    app.setLive(false); app.setFrame(null); nudge = afresh = search = null;
     setTracking(true); $('track').hidden = true;
+    shared = false; part = WHOLE;
     if (stream) { const s = stream; stream = null; s.getTracks().forEach(t => t.stop()); }
     if (worker) { worker.terminate(); worker = null; }
   }
-  function close() { stop(); $('player').replaceChildren(); $('map').hidden = $('pause').hidden = true; }
+  function close() {
+    stop(); $('player').replaceChildren(); $('player').style.aspectRatio = ''; document.body.classList.remove('shared'); app.setFrame(null, WHOLE);
+    $('map').hidden = $('pause').hidden = true;
+  }
 
   $('link').onsubmit = e => {
     e.preventDefault();
     if (location.protocol === 'file:') return app.say('YouTube links need the page to run from a local server. See the README.');
     const link = parseLink($('url').value);
-    if (!link) return app.say('That is not a YouTube link. Paste the address of a match, such as https://www.youtube.com/watch?v=…');
+    if (!link) return app.say('Only YouTube links play inside this page. For any other site, start the match in another tab, then choose Share any video here and pick that tab.');
     close(); hand = null; app.videoMode(true, link.id); play(link);
     app.say('Your browser will ask to share this tab. Choose Allow, so the table can be read from the video. The picture stays on your computer.');
     capture();
   };
-  $('map').onclick = capture;
+  $('map').onclick = () => document.body.classList.contains('shared') ? share() : capture();
+  $('share').onclick = share;
   app.onPicture = close;
   app.onCorners = corners => { hand = corners; if (nudge) nudge(); };
   $('byHand').onclick = () => { setTracking(true); app.placeCorners(); app.say(HOW); };
-  $('refind').onclick = () => { setTracking(true); hand = null; app.forget(); app.say('Looking for the table…'); if (nudge) nudge(); };
-  window.SnookerVideo = { parseLink, follow: s => { stream = s; follow(s, ++session); } };
+  $('refind').onclick = () => { setTracking(true); hand = null; app.forget(); app.say('Looking for the table…'); if (shared && search) search(); else if (nudge) nudge(); };
+  window.SnookerVideo = { parseLink, watch, follow: s => { stream = s; follow(s, ++session); } };
 })();

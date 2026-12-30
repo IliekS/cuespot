@@ -12,6 +12,7 @@
   <form id="link">
     <input id="url" type="text" inputmode="url" placeholder="Paste a YouTube link" aria-label="YouTube link" autocomplete="off" spellcheck="false">
     <button class="primary">Play and map</button>
+    <button type="button" id="share" title="Twitch, a broadcaster's site or any other player">Share any video</button>
   </form>
   <div class="actions">
     <button id="open">Open screenshot</button>
@@ -22,6 +23,8 @@
 
 <main>
   <section class="photo" aria-label="Video or screenshot">
+    <div id="float">
+    <div id="bar" tabindex="0" role="group" aria-label="Floating video. Arrow keys move it, plus and minus change its size.">Drag to move, corners to resize</div>
     <div id="stage">
       <canvas id="photo"></canvas>
       <div id="player"></div>
@@ -29,8 +32,11 @@
       <div id="handles"></div>
       <div id="empty">
         <p><strong>Paste a YouTube link above to map a match as it plays</strong></p>
+        <p>For any other site, start the match in another tab, then choose <strong>Share any video</strong> here and pick that tab or window.</p>
         <p>Or drop a screenshot here, or paste one with Ctrl+V. Use the full video frame from the main camera, without cropping it. The picture stays on your computer.</p>
       </div>
+    </div>
+    <span class="grip" data-side="left"></span><span class="grip" data-side="right"></span>
     </div>
     <p id="status" role="status"></p>
     <div class="row">
@@ -53,6 +59,7 @@
         <button id="behind" aria-pressed="true">Behind the white</button>
         <button id="whole" aria-pressed="false">Whole table</button>
       </div>
+      <button id="wide" aria-pressed="false">Enlarge table</button>
     </div>
     <canvas id="table"></canvas>
     <canvas id="table3d" tabindex="0" aria-label="The table in 3D. Arrow keys turn the view, plus and minus zoom."></canvas>

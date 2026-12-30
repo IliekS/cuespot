@@ -10,8 +10,9 @@
   const COLOURS = { red: [0.62, 0.012, 0.02], white: [0.9, 0.84, 0.66], yellow: [0.88, 0.53, 0.015], green: [0.004, 0.16, 0.09], brown: [0.22, 0.06, 0.018], blue: [0.012, 0.09, 0.56], pink: [0.86, 0.24, 0.31], black: [0.008, 0.008, 0.01] };
   const NAMES = Object.keys(COLOURS);
   // The official templates are not public. These are the figures usually given for match tables:
-  // 3 1/2 inches between the jaws at the corners and 4 inches in the middle.
-  const CORNER = 88.9 / 2, MIDDLE = 101.6 / 2;                    // pocket radii
+  // 3 1/2 inches between the jaws at the corners. In the middle 4 inches is usual, but that
+  // looks too wide beside broadcast pictures seen from the same place; 92 mm fits them.
+  const CORNER = 88.9 / 2, MIDDLE = 92 / 2;                    // pocket radii
   // Each hole is widest just where the jaws end, at the back of the cushions.
   const BACK = EDGE - CORNER / Math.SQRT2;                        // from the cushion lines to the middle of a corner pocket
   const POCKETS = [[-BACK, -BACK], [W + BACK, -BACK], [-BACK, L + BACK], [W + BACK, L + BACK], [-EDGE, L / 2], [W + EDGE, L / 2]];
@@ -221,7 +222,7 @@
     const cornerJaw = [], middleJaw = [];
     for (let i = 0; i < 6; i++) cornerJaw.push([foot + (EDGE - slope) * i / 6, EDGE - (EDGE - slope) * i / 6]);
     for (let i = 0; i <= 12; i++) { const a = turnin * (1 - i / 12); cornerJaw.push([foot + EDGE - slope + BEND * (Math.sin(turnin) - Math.sin(a)), BEND * (1 - Math.cos(a))]); }
-    for (let i = 0; i <= 18; i++) { const a = (1 - i / 18) * Math.PI / 2; middleJaw.push([MIDDLE + 62 * (1 - Math.sin(a)), EDGE * (1 - Math.cos(a))]); }
+    for (let i = 0; i <= 18; i++) { const a = (1 - i / 18) * Math.PI / 2; middleJaw.push([MIDDLE + 58 * (1 - Math.sin(a)), EDGE * (1 - Math.cos(a))]); }
     cushion((s, d) => [s, -d], 0, W, cornerJaw, cornerJaw);
     cushion((s, d) => [s, L + d], 0, W, cornerJaw, cornerJaw);
     for (const x of [d => -d, d => W + d]) {
@@ -243,7 +244,7 @@
     };
 
     // Six mahogany rails with a rounded outer edge. They end under the leather.
-    const OPEN = foot + 16, OPENM = MIDDLE + 16;            // half the room the pocket leathers take, from the cushion lines
+    const OPEN = foot + 16, OPENM = MIDDLE + 7;            // half the room the pocket leathers take, from the cushion lines
     const edge = [[EDGE, TOP], [RAIL - 15, TOP], [RAIL - 7, TOP - 2], [RAIL - 2, TOP - 7], [RAIL, TOP - 15], [RAIL, -26], [RAIL - 3, -33], [RAIL - 14, -36]];
     const rail = (at, s0, s1, flip) => {
       sheet([s0, s1].map(s => edge.map(([d, z]) => [...at(s, d), z])), 2, flip);
@@ -251,7 +252,7 @@
       for (const s of [s0, s1]) quad([...at(s, EDGE), -34], [...at(s, RAIL - 5), -34], [...at(s, RAIL - 5), TOP - 8], [...at(s, EDGE), TOP - 1], 3);   // closes the ends
     };
     rail((s, d) => [s, -d], OPEN - 8, W - OPEN + 8, 1); rail((s, d) => [s, L + d], OPEN - 8, W - OPEN + 8, -1);
-    for (const [s0, s1] of [[OPEN - 8, L / 2 - OPENM + 8], [L / 2 + OPENM - 8, L - OPEN + 8]]) { rail((s, d) => [-d, s], s0, s1, -1); rail((s, d) => [W + d, s], s0, s1, 1); }
+    for (const [s0, s1] of [[OPEN - 8, L / 2 - OPENM + 3], [L / 2 + OPENM - 3, L - OPEN + 8]]) { rail((s, d) => [-d, s], s0, s1, -1); rail((s, d) => [W + d, s], s0, s1, 1); }
 
     // The panel under the rails, and the underside.
     const ROUND = 88, IN = RAIL - 13, loop = [];

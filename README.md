@@ -1,6 +1,6 @@
 # Snookermap
 
-Turns a snooker broadcast into a 2D or 3D table, from a YouTube link as it plays or from a screenshot. No AI model, no dependencies, nothing uploaded.
+Turns a snooker broadcast into a 2D or 3D table, from a YouTube link as it plays, from any other video on your screen, or from a screenshot. No AI model, no dependencies, nothing uploaded.
 
 ## From a YouTube link
 
@@ -20,6 +20,19 @@ The table position is worked out once per video and then stays fixed, because th
 **Stop tracking** leaves the video playing and keeps the last positions on the table. **Start tracking** reads the balls afresh, with the table position it already had, and the browser does not ask to share the tab again.
 
 **Show table lines / Hide table lines** turns the table lines and ball rings on or off. The table lines stay until you hide them, even while another camera is showing; only the ball rings go away then. Over a video this needs Chrome or Edge 132 or newer, which can capture the player without the lines on top.
+
+## From any other video
+
+1. Start the match in another tab or window: Twitch, a broadcaster's own site, a video player on your computer.
+2. Choose **Share any video**, pick that tab or window and allow it. Its picture then shows on this page, and its sound keeps coming from where it plays.
+
+The whole table must be in view from the main camera. The page finds it in the shared picture and enlarges that part, so menus, chat and adverts around the player do no harm; a large player still gives more exact positions. After scrolling, resizing or going full screen the table is found again within seconds, or at once with **Find table again**. Pause and play in the other tab.
+
+Keep this page in front and do not minimise the other window, or its picture stops. Services that protect their video, as many paid ones do, share only a black picture and cannot be mapped.
+
+## A larger table
+
+**Enlarge table** gives the 2D or 3D table the full width of the page. In 2D it then lies on its side, baulk end on the left. The video keeps playing and is still read in a small player that floats over the page and stays in view as you scroll. Drag its top bar to move it and its lower corners to resize it, or focus the bar and use the arrow keys and + and -. It cannot be made narrower than 400 pixels, because balls start to be missed below that. **Normal size** puts everything back.
 
 ## In 3D
 
@@ -45,7 +58,7 @@ Open, drop or paste a full, uncropped frame from the main camera. This also work
 - `src/detect.js` finds the table, using the side cushions, far cushion and baulk line to work out where the near cushion must be, then models the cloth colour, then looks for discs of the size a ball should be at each spot. Clustered reds are fitted together. A green ball the same colour as the cloth is found by its reflection and shading.
 - `src/button.js` takes YouTube's play or pause button and progress bar off the picture as far as possible, and marks what they hide.
 - `src/tracker.js` rejects other camera views and turns many looks at the table into one steady set of balls. `src/worker.js` runs it in the background.
-- `src/video.js` plays the YouTube link and captures the player.
+- `src/video.js` plays the YouTube link and captures the player, or shows the tab or window that is shared.
 - `src/motion.js` makes the balls roll steadily between looks. The table is shown a fraction of a second after the video, so that there is nearly always a later look to move towards.
 - `src/table3d.js` draws the table in 3D with WebGL. The table is modelled on the Strachan ones used at tournaments.
 - `src/demo.js` draws synthetic frames for the example button and the test.

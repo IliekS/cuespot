@@ -89,8 +89,9 @@
     return out;
   }
 
-  // The four cushion-nose corners, for an end-on camera view.
-  function findTable(img) {
+  // The four cushion-nose corners, for an end-on camera view. least: the smallest share of the
+  // picture that the cloth may fill.
+  function findTable(img, least = 0.05) {
     const { data, width, height } = img, hue = clothHue(img);
     if (hue === null) return null;
     const step = Math.max(1, Math.round(width / 960));
@@ -119,7 +120,7 @@
       }
       if (n > bestN) { bestN = n; bestId = id; }
     }
-    if (bestN < w * h * 0.05) return null;
+    if (bestN < w * h * least) return null;
 
     const left = [], right = [], top = [], bottom = [];
     for (let y = 0; y < h; y++) {

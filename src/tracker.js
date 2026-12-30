@@ -23,6 +23,19 @@
     return left > 0.03 && right > 0.03 && Math.abs(left - right) < 0.12;
   }
 
+  // The part of a shared page or window worth looking at, [x, y, width, height] as fractions:
+  // the table as large as in a broadcast, without the menus, chat and adverts around it.
+  // The whole picture when little would be left out, and null when no table shows.
+  function tablePart(corners, width, height) {
+    if (!corners) return null;
+    const far = (corners[0][1] + corners[1][1]) / 2, near = (corners[2][1] + corners[3][1]) / 2, h = (near - far) / 0.6, w = h * 16 / 9;
+    const x = corners.reduce((a, c) => a + c[0], 0) / 4 - w / 2, y = far - 0.2 * h;
+    if (!(h > 60) || !isMainView(corners.map(([u, v]) => [u - x, v - y]), w, h)) return null;
+    const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(width, x + w), y1 = Math.min(height, y + h);
+    if ((x1 - x0) * (y1 - y0) > 0.7 * width * height) return [0, 0, 1, 1];
+    return [x0 / width, y0 / height, (x1 - x0) / width, (y1 - y0) / height];
+  }
+
   function createTracker() {
     let known = [], fresh = [], lost = [], clock = 0, ids = 0, halted = false;
     const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -272,5 +285,5 @@
     return { look, setCorners, restart };
   }
 
-  Object.assign(S, { isMainView, createTracker, createWatcher });
+  Object.assign(S, { isMainView, tablePart, createTracker, createWatcher });
 })(globalThis);

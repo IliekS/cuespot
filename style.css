@@ -30,7 +30,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; pa
 #palette button { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
 #palette button[aria-pressed=true] { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } .map { max-width: 380px; width: 100%; margin: 0 auto; } }
-#link { display: flex; gap: 8px; flex: 1 1 340px; max-width: 560px; }
+#link { display: flex; gap: 8px; flex: 1 1 340px; max-width: 640px; }
 #url { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; }
 #url:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #player, #faded, #overlay { display: none; }
@@ -46,6 +46,9 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; pa
 /* The player is captured, so it keeps the exact shape of the video. Capturing it without
    the lines drawn on top needs it isolated, and the lines kept outside it. */
 .video #player { display: block; isolation: isolate; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+/* Another tab or window, enlarged so that only the part with the table shows. */
+#player video { position: absolute; display: block; }
+.shared #player { position: relative; overflow: hidden; }
 #player iframe { display: block; width: 100%; height: 100%; border: 0; }
 .video #stage { border: 0; border-radius: 0; min-height: 0; }
 .video #photo, .video #empty, .video .tools > :not(#faded):not(#hint3d):not(.saves) { display: none; }
@@ -66,3 +69,21 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; pa
 .in3d #hint3d { display: block; color: var(--soft); }
 .in3d #table, .in3d .tools > :not(#hint3d):not(#faded):not(.saves) { display: none; }
 @media (max-width: 1000px) { .in3d main { grid-template-columns: minmax(0, 1fr); } .in3d .map { max-width: none; } }
+/* The enlarged table takes the full width and the video floats over the page. It is only
+   restyled, never moved in the page, because that would start the player afresh. */
+#bar, .grip { display: none; }
+body.wide main { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.wide .photo, .wide .map { display: contents; }
+.wide main > * > * { order: 3; margin-top: 0; margin-bottom: 0; }
+.wide .views { order: 1; justify-content: flex-start; }
+.wide #table, .wide #table3d { order: 2; }
+.wide .tools { order: 4; }
+.wide #status { min-height: 0; }
+.wide.in3d #table3d { aspect-ratio: auto; height: max(320px, calc(100vh - 130px)); }
+.wide.video #float { position: fixed; z-index: 10; border-radius: 8px 8px 0 0; box-shadow: 0 4px 24px rgba(0, 0, 0, .55); }
+.wide.video #bar { display: block; height: 28px; padding: 0 12px; font-size: 13px; line-height: 28px; white-space: nowrap; overflow: hidden; color: var(--soft); background: var(--panel); border-radius: 8px 8px 0 0; cursor: move; touch-action: none; user-select: none; }
+#bar:focus-visible { outline: 2px solid var(--accent); }
+.wide.video .grip { display: block; position: absolute; bottom: -8px; width: 22px; height: 22px; touch-action: none; }
+.grip[data-side=left] { left: -8px; cursor: nesw-resize; border-left: 4px solid var(--accent); border-bottom: 4px solid var(--accent); }
+.grip[data-side=right] { right: -8px; cursor: nwse-resize; border-right: 4px solid var(--accent); border-bottom: 4px solid var(--accent); }
+#float.moving #player { pointer-events: none; }

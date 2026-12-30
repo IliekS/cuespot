@@ -70,6 +70,7 @@
     draw();
     // Let the message appear before the heavy work starts.
     setTimeout(() => {
+      if (!state.cam) return;      // a video was started meanwhile
       const res = S.detect(state.img, state.cam);
       state.balls = res.balls; state.picked = null; state.edited = false;
       draw();
@@ -144,7 +145,14 @@
     g.setTransform(w / photo.width, 0, 0, h / photo.height, 0, 0);
     const s = photo.width / (overlay.clientWidth || photo.width);
     drawMarks(g, s, state.live || state.placing);
-    if (drag && drag.handle && state.frame && state.frame.videoWidth) magnify(...state.corners[drag.corner], s, state.frame, state.frame.videoWidth / photo.width);
+    const f = drag && drag.handle && frameBox();
+    if (f) magnify(...state.corners[drag.corner], s, state.frame, f[2] / photo.width, f[0], f[1]);
+  }
+
+  // The part of the video that is mapped, in its own pixels: [x, y, width, height].
+  function frameBox() {
+    const v = state.frame, p = state.part;
+    return v && v.videoWidth ? [p[0] * v.videoWidth, p[1] * v.videoHeight, p[2] * v.videoWidth, p[3] * v.videoHeight] : null;
   }
 
   // Table lines and a ring around each ball.
@@ -177,13 +185,13 @@
   }
 
   // Close-up of the corner being dragged, kept away from the pointer.
-  function magnify(x, y, s, source = state.source, k = 1) {
+  function magnify(x, y, s, source = state.source, k = 1, x0 = 0, y0 = 0) {
     const r = 62 * s, zoom = 5 * s, cx = Math.min(photo.width - r - 6 * s, Math.max(r + 6 * s, x + (x < photo.width / 2 ? 1 : -1) * 110 * s)), cy = Math.min(photo.height - r - 6 * s, Math.max(r + 6 * s, y));
     ink.save();
     ink.beginPath(); ink.arc(cx, cy, r, 0, 7); ink.clip();
     ink.fillStyle = '#000'; ink.fillRect(cx - r, cy - r, 2 * r, 2 * r);
     ink.imageSmoothingEnabled = false;
-    ink.drawImage(source, (x - r / zoom) * k, (y - r / zoom) * k, 2 * r / zoom * k, 2 * r / zoom * k, cx - r, cy - r, 2 * r, 2 * r);
+    ink.drawImage(source, x0 + (x - r / zoom) * k, y0 + (y - r / zoom) * k, 2 * r / zoom * k, 2 * r / zoom * k, cx - r, cy - r, 2 * r, 2 * r);
     ink.strokeStyle = 'rgba(255,255,255,.9)'; ink.lineWidth = s;
     ink.beginPath(); ink.moveTo(cx - r, cy); ink.lineTo(cx + r, cy); ink.moveTo(cx, cy - r); ink.lineTo(cx, cy + r); ink.stroke();
     ink.restore();
@@ -193,15 +201,21 @@
   const RAIL = 130, FULL_W = W + 2 * RAIL, FULL_L = L + 2 * RAIL;
   const toMap = (x, y) => [x + RAIL, L - y + RAIL], fromMap = (u, v) => [u - RAIL, L + RAIL - v];
 
+  // Enlarged, the 2D table lies on its side with the baulk end on the left.
+  let wide = false;
+  const lying = () => wide && !document.body.classList.contains('in3d');
+
   function drawTable() {
-    const k = table.width / FULL_W;
-    tc.setTransform(k, 0, 0, k, 0, 0);
+    const k = table.width / (lying() ? FULL_L : FULL_W);
+    if (!lying()) tc.setTransform(k, 0, 0, k, 0, 0);
+    else if (state.baulk === 'near') tc.setTransform(0, k, -k, 0, k * FULL_L, 0);
+    else tc.setTransform(0, -k, k, 0, 0, k * FULL_W);
     tc.fillStyle = '#4b2a17'; tc.fillRect(0, 0, FULL_W, FULL_L);
     tc.fillStyle = '#0f5a35'; tc.fillRect(RAIL - 50, RAIL - 50, W + 100, L + 100);
     tc.fillStyle = '#1b7d4a'; tc.fillRect(RAIL, RAIL, W, L);
     tc.fillStyle = '#0c0d0c';
     for (const [x, y] of [[-22, -22], [W + 22, -22], [-42, L / 2], [W + 42, L / 2], [-22, L + 22], [W + 22, L + 22]]) {
-      tc.beginPath(); tc.arc(...toMap(x, y), 52, 0, 7); tc.fill();
+      tc.beginPath(); tc.arc(...toMap(x, y), y === L / 2 ? 46 : 44.5, 0, 7); tc.fill();
     }
     const at = (x, y) => state.baulk === 'near' ? toMap(x, y) : toMap(W - x, L - y);
     tc.strokeStyle = 'rgba(255,255,255,.65)'; tc.lineWidth = 6;
@@ -264,9 +278,59 @@
 
   function sizeTable() {
     const w = Math.max(200, table.clientWidth) * (window.devicePixelRatio || 1);
-    table.width = Math.round(w); table.height = Math.round(w * FULL_L / FULL_W);
+    table.width = Math.round(w); table.height = Math.round(lying() ? w * FULL_W / FULL_L : w * FULL_L / FULL_W);
     drawTable();
   }
+
+  function setWide(on) {
+    wide = on;
+    document.body.classList.toggle('wide', on);
+    $('wide').textContent = on ? 'Normal size' : 'Enlarge table';
+    $('wide').setAttribute('aria-pressed', String(on));
+    placeFloat(); sizeTable(); drawPhoto(); drawOverlay();
+  }
+
+  // The video over the enlarged table. Smaller than LEAST, balls start to be missed.
+  const LEAST = 400, BAR = 28, EDGE = 8, float = $('float'), spot = { x: null, y: 64, w: 560 };
+  const between = (v, a, b) => Math.max(a, Math.min(Math.max(a, b), v));
+  function placeFloat() {
+    if (!wide || !document.body.classList.contains('video')) { float.style.width = float.style.left = float.style.top = ''; return; }
+    const W0 = document.documentElement.clientWidth, H0 = innerHeight, player = $('player');
+    const shape = player.clientWidth ? player.clientHeight / player.clientWidth : 9 / 16;
+    const most = Math.min(W0 - 2 * EDGE, (H0 - BAR - 2 * EDGE) / shape);
+    const w = Math.min(most, Math.max(LEAST, spot.w)), h = BAR + w * shape;
+    // It stays at the right until it is moved.
+    const x = between(spot.x === null ? W0 : spot.x, EDGE, W0 - w - EDGE), y = between(spot.y, EDGE, H0 - h - EDGE);
+    Object.assign(float.style, { width: w + 'px', left: x + 'px', top: y + 'px' });
+    return { x, y, w };
+  }
+  function dragFloat(handle, change) {
+    let from = null;
+    const end = () => { from = null; float.classList.remove('moving'); };
+    handle.onpointerdown = e => {
+      if (e.button) return;
+      from = { px: e.clientX, py: e.clientY, ...placeFloat() };
+      handle.setPointerCapture(e.pointerId); float.classList.add('moving');
+    };
+    handle.onpointermove = e => { if (from) { change(from, e.clientX - from.px, e.clientY - from.py); Object.assign(spot, placeFloat()); } };
+    handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = end;
+  }
+  dragFloat($('bar'), (from, dx, dy) => { spot.x = from.x + dx; spot.y = from.y + dy; });
+  for (const grip of document.querySelectorAll('.grip')) dragFloat(grip, (from, dx) => {
+    const left = grip.dataset.side === 'left', room = left ? from.x + from.w - EDGE : document.documentElement.clientWidth - EDGE - from.x;
+    spot.w = between(from.w + (left ? -dx : dx), LEAST, room);
+    spot.x = left ? from.x + from.w - spot.w : from.x;
+  });
+  $('bar').onkeydown = e => {
+    const step = { ArrowLeft: [-20, 0, 0], ArrowRight: [20, 0, 0], ArrowUp: [0, -20, 0], ArrowDown: [0, 20, 0], '+': [0, 0, 40], '=': [0, 0, 40], '-': [0, 0, -40] }[e.key];
+    if (!step || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const at = placeFloat();
+    Object.assign(spot, { x: at.x + step[0], y: at.y + step[1], w: at.w + step[2] });
+    Object.assign(spot, placeFloat());
+  };
+  // The player's shape changes when another part of a shared page is shown.
+  new ResizeObserver(() => { placeFloat(); drawOverlay(); }).observe($('player'));
 
   function syncButtons() {
     const ready = !!state.cam;
@@ -293,7 +357,10 @@
     return [(e.clientX - b.left) * canvas.width / b.width, (e.clientY - b.top) * canvas.height / b.height];
   }
   const photoSpot = e => state.cam.unproject(...pointer(photo, e), R);
-  const tableSpot = e => { const [u, v] = pointer(table, e), k = FULL_W / table.width; return fromMap(u * k, v * k); };
+  const tableSpot = e => {
+    const k = (lying() ? FULL_L : FULL_W) / table.width, [u, v] = pointer(table, e).map(q => q * k);
+    return !lying() ? fromMap(u, v) : state.baulk === 'near' ? fromMap(v, FULL_L - u) : fromMap(FULL_W - v, u);
+  };
 
   function press(canvas, spot, e) {
     if (!state.cam || document.body.classList.contains('video')) return;
@@ -424,6 +491,7 @@
   $('unspot').onclick = clearCalibration;
   $('flat').onclick = () => setView(false);
   $('solid').onclick = () => setView(true);
+  $('wide').onclick = () => setWide(!wide);
   $('behind').onclick = () => standAt('cue');
   $('whole').onclick = () => standAt('table');
   $('flip').onclick = () => { state.baulk = state.baulk === 'near' ? 'far' : 'near'; draw(); };
@@ -463,7 +531,7 @@
     if (e.key === 'Delete' || e.key === 'Backspace') removePicked();
     if (e.key === 'Escape') { state.picked = state.adding = null; draw(); }
   });
-  addEventListener('resize', () => { sizeTable(); drawPhoto(); drawOverlay(); });
+  addEventListener('resize', () => { placeFloat(); sizeTable(); drawPhoto(); drawOverlay(); });
   sizeTable(); syncButtons();
 
   // --- Used by video.js ------------------------------------------------------
@@ -472,15 +540,16 @@
     say,
     onPicture() {},
     onCorners() {},
-    setFrame(video) { state.frame = video; $('byHand').hidden = !video || !!state.cam; $('refind').hidden = !video || !state.cam; },
+    // part: the share of the video that is mapped, as fractions. Kept when left out.
+    setFrame(video, part = state.part || [0, 0, 1, 1]) { state.frame = video; state.part = part; $('byHand').hidden = !video || !!state.cam; $('refind').hidden = !video || !state.cam; },
     dragging: () => !!(drag && drag.handle),
     placing: () => !!state.placing,
     placed() { if (state.placing) { state.placing = false; drawOverlay(); } },
     // Starts from a typical camera view, for videos where the table is not found.
     placeCorners() {
-      const v = state.frame;
-      if (!v || !v.videoWidth) return;
-      const k = Math.min(1, 1280 / v.videoWidth), w = photo.width = Math.round(v.videoWidth * k), h = photo.height = Math.round(v.videoHeight * k);
+      const v = state.frame, f = frameBox();
+      if (!f) return;
+      const k = Math.min(1, 1280 / f[2]), w = photo.width = Math.round(f[2] * k), h = photo.height = Math.round(f[3] * k);
       state.corners = [[0.33, 0.25], [0.67, 0.25], [0.8, 0.85], [0.2, 0.85]].map(([x, y]) => [x * w, y * h]);
       state.placing = true; state.baulk = 'far'; setLines(true);
       recalibrate(); drawTable(); syncButtons(); app.setFrame(v); drawOverlay();
@@ -495,7 +564,7 @@
       state.live = state.placing = false; halt(); drag = null; $('handles').classList.remove('dragging');
       $('lines').hidden = !on; $('lines').disabled = false; $('lines').title = '';
       if (on) { state.name = name; state.source = null; $('stage').classList.remove('loaded'); }
-      sizeTable(); syncButtons(); drawOverlay();
+      placeFloat(); sizeTable(); syncButtons(); drawOverlay();
     },
     // Old browsers would capture the lines along with the video.
     noLines() { $('lines').disabled = true; $('lines').title = 'Lines over the video need Chrome or Edge 132 or newer'; drawOverlay(); },
