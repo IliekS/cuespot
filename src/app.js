@@ -21,7 +21,7 @@
   const label = name => POOL && name !== 'white' ? String(NAMES.indexOf(name)) : name;
   document.body.classList.toggle('pool', POOL);
   document.querySelector(`nav a:nth-child(${POOL ? 1 : 2})`).setAttribute('aria-current', 'page');
-  if (POOL) { document.title = 'Snookermap 9-ball'; $('flip').textContent = 'Swap head end'; $('palette').setAttribute('aria-label', 'Ball'); }
+  if (POOL) { document.title = 'CueSpot 9-ball'; $('flip').textContent = 'Swap head end'; $('palette').setAttribute('aria-label', 'Ball'); }
 
   // Ball x and y are in mm as the camera sees the table; `baulk` says which end is which.
   const state = { img: null, source: null, corners: null, cam: null, balls: [], baulk: 'near', picked: null, adding: null, edited: false, name: 'screenshot', shift: null, shiftFrom: '', view: null };

@@ -1,4 +1,4 @@
-# Snookermap
+# CueSpot
 
 Turns a snooker or American nine-ball broadcast into a 2D or 3D table, from a YouTube link as it plays, from any other video on your screen, or from a screenshot. No AI model, no dependencies, nothing uploaded.
 
