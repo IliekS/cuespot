@@ -38,7 +38,7 @@ Drag the divider between the video and the table to give either one more room, o
 
 ## American nine-ball
 
-Choose **9-ball** at the top of the page. Everything works as for snooker, with a nine-foot pool table and the balls 1 to 9. While a player leans over the table nothing is read, because clothes can look like balls: the map keeps the balls as they were when all of the table was last in view, and catches up when the player steps away. A hand or cue alone does not stop it. The page has to know the game beforehand, because the table and balls have other sizes, so switching loads it afresh.
+Choose **9-ball** at the top of the page. Everything works as for snooker, with a nine-foot pool table, the balls 1 to 9 and a cue ball with red spots. While a player leans over the table nothing is read, because clothes can look like balls: the map keeps the balls as they were when all of the table was last in view, and catches up when the player steps away. A hand or cue alone does not stop it. The page has to know the game beforehand, because the table and balls have other sizes, so switching loads it afresh.
 
 - It was made with Matchroom's World Nineball Tour broadcasts from 2024 to 2026: grey cloth, a camera behind one end of the table, and the ball set with a pink 4, a purple 5 and a black 9 with a yellow stripe. Other cloth or ball sets may be misread.
 - Only that main camera is read. The view from straight above, close-ups and replays from other places are ignored, and the last positions stay.
@@ -49,7 +49,7 @@ Choose **9-ball** at the top of the page. Everything works as for snooker, with 
 
 ## In 3D
 
-Choose **3D** above the table to stand behind the white, as in a snooker simulator. The balls are the same ones as in 2D and move as they are found in the video. The view stays put during a shot, and moves behind the white once every ball has lain still for a second and a half.
+Choose **3D** above the table to stand behind the cue ball, as in a snooker simulator. The balls are the same ones as in 2D and move as they are found in the video. The view stays put during a shot, and moves behind the cue ball once every ball has lain still for a second and a half.
 
 - Drag to look around, scroll or pinch to zoom, or use the arrow keys and + and -.
 - Click a ball to line it up. After each shot the view turns to face the reds again, or the nearest colour once they are gone.

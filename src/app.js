@@ -14,13 +14,13 @@
   }
   let ink = pc;                 // the canvas that lines are being drawn on
   // American nine-ball: a pool table, and balls known by their number.
-  const POOL = S.GAME === '9ball', GOLD = '#f2b90f';
+  const POOL = S.GAME === '9ball', GOLD = '#f2b90f', SPOT = '#c8202a';
   const FILL = POOL ? { white: '#f5f1e3', one: GOLD, two: '#3f9fc4', three: '#cf1f23', four: '#ee8593', five: '#5f3f86', six: '#127a55', seven: '#8f4a1f', eight: '#17181b', nine: '#17181b' }
     : { red: '#c4161c', white: '#f5f1e3', yellow: '#f0c419', green: '#0c5a45', brown: '#7a431d', blue: '#1f57c3', pink: '#ee8fa5', black: '#17181b' };
   const NAMES = Object.keys(FILL);
   const label = name => POOL && name !== 'white' ? String(NAMES.indexOf(name)) : name;
   document.body.classList.toggle('pool', POOL);
-  document.querySelector(`nav a:nth-child(${POOL ? 2 : 1})`).setAttribute('aria-current', 'page');
+  document.querySelector(`nav a:nth-child(${POOL ? 1 : 2})`).setAttribute('aria-current', 'page');
   if (POOL) { document.title = 'Snookermap 9-ball'; $('flip').textContent = 'Swap head end'; $('palette').setAttribute('aria-label', 'Ball'); }
 
   // Ball x and y are in mm as the camera sees the table; `baulk` says which end is which.
@@ -265,11 +265,16 @@
     if (view3d) view3d.update(state.balls.map(b => { const [x, y] = glide ? glide(b) : [b.x, b.y]; return { ...b, x, y }; }), state.baulk);
   }
 
-  // The number, upright however the table lies, and the stripe of the 9.
+  // The number, upright however the table lies, the stripe of the 9 and the spots of the white.
   function drawNumber(name, u, v) {
-    if (name === 'white') return;
     tc.save(); tc.translate(u, v);
     if (lying()) tc.rotate(state.baulk === 'near' ? -Math.PI / 2 : Math.PI / 2);
+    if (name === 'white') {      // six spots, of which three can be seen at once
+      tc.fillStyle = SPOT;
+      for (const a of [-90, 30, 150]) { tc.beginPath(); tc.arc(0.52 * R * Math.cos(a * Math.PI / 180), 0.52 * R * Math.sin(a * Math.PI / 180), 0.2 * R, 0, 7); tc.fill(); }
+      tc.restore(); tc.beginPath(); tc.arc(u, v, R, 0, 7);
+      return;
+    }
     if (name === 'nine') { tc.save(); tc.beginPath(); tc.arc(0, 0, R, 0, 7); tc.clip(); tc.fillStyle = GOLD; tc.fillRect(-R, -0.62 * R, 2 * R, 1.24 * R); tc.restore(); }
     tc.fillStyle = name === 'one' || name === 'nine' ? '#111' : '#fff'; tc.font = `700 ${1.5 * R}px "Segoe UI", system-ui, sans-serif`; tc.textAlign = 'center'; tc.textBaseline = 'middle';
     tc.fillText(label(name), 0, 0.08 * R);
@@ -492,6 +497,7 @@
     const b = document.createElement('button');
     b.dataset.colour = colour; b.title = label(colour); b.style.background = FILL[colour]; b.setAttribute('aria-label', label(colour));
     if (POOL && colour !== 'white') b.textContent = label(colour);
+    if (POOL && colour === 'white') b.style.background = ['50% 24%', '73% 63%', '27% 63%'].map(at => `radial-gradient(circle at ${at}, ${SPOT} 3px, transparent 3.6px)`).join() + ',' + FILL.white;
     if (colour === 'nine') b.style.background = `linear-gradient(${FILL.nine} 22%, #b8860b 22% 78%, ${FILL.nine} 78%)`;
     b.onclick = () => {
       if (state.picked) { state.picked.colour = colour; state.edited = true; } else state.adding = state.adding === colour ? null : colour;

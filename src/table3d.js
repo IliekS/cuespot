@@ -1,4 +1,4 @@
-// The table in 3D, seen from behind the white like in a snooker simulator. Drawn with
+// The table in 3D, seen from behind the cue ball like in a snooker simulator. Drawn with
 // WebGL directly. Positions are the same millimetres as everywhere else: x to the right
 // and y away as the broadcast camera sees the table, and z up from the cloth. The table is
 // modelled on the Strachan ones at tournaments: mahogany rails, pale leather over the pockets.
@@ -176,7 +176,11 @@
     // the video does not show how a ball has turned.
     vec3 paint(vec3 own, vec3 n) {
       int id = int(uBall[vBall].w);
-      if (id == 0) return own;
+      if (id == 0) {           // the white has six red spots, set at a slant so that some always show
+        vec3 a = abs(vec3(dot(n, vec3(2, 3, 6)), dot(n, vec3(3, -6, 2)), dot(n, vec3(6, 2, -3)))) / 7.0;
+        float m = max(a.x, max(a.y, a.z)), off = sqrt(max(0.0, 1.0 - m * m)), soft = 0.01 + 0.7 * length(fwidth(n));
+        return mix(own, vec3(0.6, 0.012, 0.02), 1.0 - smoothstep(0.2 - soft, 0.2 + soft, off));
+      }
       vec3 d = normalize(vec3(normalize(uEye.xy - uBall[vBall].xy) * 0.94, 0.34)), side = normalize(cross(vec3(0, 0, 1), d));
       vec2 q = vec2(dot(n, side), dot(n, cross(d, side)));
       float w = 0.02 + fwidth(q.y);

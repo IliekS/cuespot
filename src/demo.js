@@ -113,6 +113,7 @@
       const { b, d, n } = best;
       let base = RGB[b.colour];
       if (b.colour === 'nine') { const a = b.x + b.y; if (Math.abs(n[0] * Math.cos(a) * 0.8 + n[1] * Math.sin(a) * 0.8 + n[2] * 0.6) < 0.5) base = GOLD; }   // its stripe
+      if (POOL && b.colour === 'white' && [[2, 3, 6], [3, -6, 2], [6, 2, -3]].some(a => Math.abs(n[0] * a[0] + n[1] * a[1] + n[2] * a[2]) > 7 * 0.98)) base = [200, 32, 42];   // its spots
       let diffuse = 0.3, spec = 0;
       const dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2], refl = d.map((c, i) => c - 2 * dn * n[i]);
       for (const l of lamps) {
