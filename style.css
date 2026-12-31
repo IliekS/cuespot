@@ -12,7 +12,8 @@ button:disabled { opacity: .45; cursor: default; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .primary { background: #14603c; border-color: #14603c; color: #fff; }
 .actions, .row { display: flex; flex-wrap: wrap; gap: 8px; }
-main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; padding: 0 20px 20px; align-items: start; }
+/* --side is set by dragging the divider. The video keeps at least 400 pixels. */
+main { display: grid; grid-template-columns: minmax(0, 1fr) 20px clamp(260px, var(--side, 330px), calc(100% - 420px)); gap: 20px 0; padding: 0 20px 20px; align-items: start; }
 #stage { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 320px; display: grid; }
 #stage.drag { border-color: var(--accent); }
 #photo { width: 100%; display: none; touch-action: none; }
@@ -26,10 +27,21 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; pa
 #table { width: 100%; display: block; touch-action: none; border-radius: 8px; }
 .tools { display: grid; gap: 10px; margin-top: 12px; }
 .tools p { margin: 0; font-size: 14px; }
-#palette { display: flex; justify-content: space-between; }
+#palette { display: flex; flex-wrap: wrap; gap: 4px; justify-content: space-between; }
+#divider { align-self: stretch; position: relative; cursor: col-resize; touch-action: none; user-select: none; }
+#divider::before { content: ""; position: absolute; inset: 0 8px; border-radius: 2px; background: var(--line); }
+#divider::after { content: ""; position: sticky; top: 40vh; display: block; width: 8px; height: 44px; margin: 0 auto; border-radius: 4px; background: var(--soft); }
+#divider:hover::before, #divider:hover::after, .dividing #divider::before, .dividing #divider::after { background: var(--accent); }
+#divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+/* Otherwise the player would catch the pointer. */
+.dividing { cursor: col-resize; }
+.dividing #player, .dividing canvas { pointer-events: none; }
 #palette button { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
+/* Nine-ball has no fixed places for the balls to calibrate from. */
+.pool #spots, .pool #calibration { display: none; }
+.pool #palette button { width: 29px; height: 29px; font-size: 14px; font-weight: 600; color: #fff; }
 #palette button[aria-pressed=true] { outline: 3px solid var(--accent); outline-offset: 2px; }
-@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } .map { max-width: 380px; width: 100%; margin: 0 auto; } }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } #divider { display: none; } .map { max-width: 380px; width: 100%; margin: 0 auto; } }
 #link { display: flex; gap: 8px; flex: 1 1 340px; max-width: 640px; }
 #url { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; }
 #url:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -55,23 +67,26 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; pa
 .video #faded { display: block; color: var(--soft); }
 .views { justify-content: space-between; margin-bottom: 10px; }
 .pair { display: flex; }
-.pair button { border-radius: 0; margin-left: -1px; }
-.pair button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
-.pair button:last-child { border-radius: 0 6px 6px 0; }
-.pair button[aria-pressed=true] { background: #14603c; border-color: #14603c; color: #fff; }
+.pair button, .pair a { border-radius: 0; margin-left: -1px; }
+.pair a { color: var(--ink); background: var(--panel); border: 1px solid var(--line); padding: 7px 12px; text-decoration: none; }
+.pair a:hover { border-color: var(--accent); }
+.pair a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pair > :first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.pair > :last-child { border-radius: 0 6px 6px 0; }
+.pair button[aria-pressed=true], .pair a[aria-current] { background: #14603c; border-color: #14603c; color: #fff; }
 #table3d, #stand, #hint3d { display: none; }
 #table3d { width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; background: #000; touch-action: none; cursor: grab; }
 #table3d:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The 3D table needs room. The balls are still found with the video at half the window. */
-.in3d main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.in3d main { grid-template-columns: minmax(0, 1fr) 20px clamp(260px, var(--side3d, calc(50% - 10px)), calc(100% - 420px)); }
 .in3d #table3d { display: block; }
 .in3d #stand { display: flex; }
 .in3d #hint3d { display: block; color: var(--soft); }
 .in3d #table, .in3d .tools > :not(#hint3d):not(#faded):not(.saves) { display: none; }
-@media (max-width: 1000px) { .in3d main { grid-template-columns: minmax(0, 1fr); } .in3d .map { max-width: none; } }
+@media (max-width: 1000px) { .in3d main { grid-template-columns: minmax(0, 1fr); } .in3d #divider { display: none; } .in3d .map { max-width: none; } }
 /* The enlarged table takes the full width and the video floats over the page. It is only
    restyled, never moved in the page, because that would start the player afresh. */
-#bar, .grip { display: none; }
+#bar, .grip, .wide #divider { display: none; }
 body.wide main { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
 .wide .photo, .wide .map { display: contents; }
 .wide main > * > * { order: 3; margin-top: 0; margin-bottom: 0; }

@@ -17,7 +17,7 @@
   // True for the main camera behind the table. Close-ups and side views are lopsided.
   function isMainView(corners, width, height) {
     const [fl, fr, nr, nl] = corners, tall = nl[1] - fl[1], far = fr[0] - fl[0], near = nr[0] - nl[0];
-    if (tall < height * 0.4 || far < width * 0.2 || far > width * 0.65 || near < far * 1.08 || near > width * 0.85) return false;
+    if (tall < height * (S.GAME === '9ball' ? 0.33 : 0.4) || far < width * 0.2 || far > width * 0.65 || near < far * 1.08 || near > width * 0.85) return false;
     if (Math.abs(fl[1] - fr[1]) > width * 0.015 || Math.abs(nl[1] - nr[1]) > width * 0.02) return false;
     const left = (fl[0] - nl[0]) / tall, right = (nr[0] - fr[0]) / tall;
     return left > 0.03 && right > 0.03 && Math.abs(left - right) < 0.12;
@@ -171,6 +171,7 @@
 
   const AGREE = 0.01;   // sightings of the table this close (in picture widths) are the same view
   const LOCK = 5, SPAN = 3000;   // sightings that must agree, over this many ms, before the table position is fixed
+  const STUCK = 60000;  // ms: a player never covers the table this long, so it must be something else
   const QUIET = 400;    // ms without changes before the whole table is checked carefully
   const CHECK = 10000;  // ms: longest time between such checks while things keep changing
   const middle = a => { a = a.slice().sort((p, q) => p - q); const h = a.length >> 1; return a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2; };
@@ -183,6 +184,7 @@
     let ends = { near: 0, far: 0 }, sightings = [], corners = null, locked = false, byHand = false, best = 0;
     let rack = null, shift = null, last = null, hue, clock = 0;
     // What the last look saw, so that the next one can stick to what changed.
+    let blocked = 0, seen = 0;     // for how long a player has covered part of the table
     let memory = null, checked = 0, changed = 0, unchecked = false, rolling = false;
     const cams = new Map();
     const drift = (a, b) => Math.max(...a.map((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1])));
@@ -238,7 +240,8 @@
     // Once it is locked: does this picture show the table in that place?
     function matches(img) {
       const cam = camera(img.width, img.height), fit = cam ? S.tableFit(img, cam, hue) : 0;
-      if (fit < Math.max(0.45, 0.8 * best)) return false;
+      // In nine-ball a player in front costs more, but another camera scores next to nothing.
+      if (fit < (S.GAME === '9ball' ? 0.2 : Math.max(0.45, 0.8 * best))) return false;
       best = Math.max(best, fit);
       return true;
     }
@@ -254,11 +257,21 @@
       if (!plain) return other();
       if (Math.max(ends.near, ends.far) < 12) { const b = S.findBaulk(img, plain); if (b.sure) ends[b.end]++; }
       if (!memory) memory = {};
+      memory.hold = blocked < STUCK;
       // Quick looks only follow what changes. Check everything once the table is quiet.
       if ((unchecked && now - changed > QUIET) || (now - checked > CHECK && !rolling)) memory.pixels = null;
       const baulk = ends.far >= ends.near ? 'far' : 'near', found = S.detect(img, plain, memory);
       if (found.error) return other();
       hue = found.hue;
+      // With a player over the table (told in nine-ball only) nothing is read: clothes look like
+      // balls. The table stays as it was when all of it was last in view.
+      const passed = Math.min(1000, now - seen); seen = now;
+      if (found.blocked) {
+        blocked += passed; rolling = false;
+        last = { baulk, corners: inPixels(corners, width, height), shift, width, height, balls: last ? last.balls.map(b => ({ ...b, moving: false })) : [] };
+        return { main: true, blocked: true, full: false, moving: false, locked, byHand, table: last };
+      }
+      if (!found.large) blocked = 0;
       if (found.full) { checked = now; unchecked = false; } else if (found.changed) { changed = now; unchecked = true; }
       // A full rack shows exactly where things are, so use every one that appears.
       if (found.full && found.balls.filter(q => q.colour === 'red').length >= 13) {

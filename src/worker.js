@@ -1,6 +1,7 @@
 // Looks at video frames away from the page, so the video keeps playing smoothly.
-// The same ?… as this file was loaded with, so that no old copy of one is mixed with new ones.
-importScripts(...['camera.js', 'button.js', 'detect.js', 'tracker.js'].map(f => f + self.location.search));
+// The same ?… as this file was loaded with, so that no old copy of one is mixed with new
+// ones, and all of them know which game it is.
+importScripts(...['camera.js', 'button.js', 'detect.js', 'detect9.js', 'tracker.js'].map(f => f + self.location.search));
 const watcher = Snooker.createWatcher();
 let rev = 0, canvas = null, pen = null;
 function pixelsOf({ pixels, picture, from, width, height }) {

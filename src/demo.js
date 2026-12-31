@@ -4,7 +4,11 @@
   'use strict';
   const S = root.Snooker, { TABLE } = S, { W, L, R } = TABLE;
 
-  const RGB = {
+  const POOL = S.GAME === '9ball', GOLD = [240, 184, 20];
+  const RGB = POOL ? {
+    white: [240, 238, 226], one: GOLD, two: [70, 176, 208], three: [200, 28, 34], four: [236, 132, 146], five: [104, 72, 150],
+    six: [24, 132, 98], seven: [148, 82, 42], eight: [24, 24, 28], nine: [24, 24, 28],
+  } : {
     white: [238, 234, 218], yellow: [226, 190, 28], green: [8, 92, 72], brown: [122, 66, 28],
     blue: [22, 72, 178], pink: [232, 128, 148], black: [22, 22, 26], red: [186, 18, 24],
   };
@@ -36,7 +40,7 @@
   }
 
   function scatter(rand, reds) {
-    const balls = [], names = ['white', 'yellow', 'green', 'brown', 'blue', 'pink', 'black', ...new Array(reds).fill('red')];
+    const balls = [], names = POOL ? Object.keys(RGB) : ['white', 'yellow', 'green', 'brown', 'blue', 'pink', 'black', ...new Array(reds).fill('red')];
     for (const colour of names) for (let k = 0; k < 500; k++) {
       let x = R + rand() * (W - 2 * R), y = R + rand() * (L - 2 * R);
       const buddy = colour === 'red' && balls.length > 8 && rand() < 0.5 ? balls[7 + ((rand() * (balls.length - 7)) | 0)] : null;
@@ -61,12 +65,12 @@
 
   function render(cam, balls, opts = {}) {
     const { width, height } = cam, rand = random(opts.seed || 1), noise = opts.noise ?? 4;
-    const cloth = opts.cloth || [24, 128, 66], { BAULK, D, BLACK, NOSE } = TABLE;
+    const cloth = opts.cloth || (POOL ? [152, 171, 184] : [24, 128, 66]), { BAULK, D, BLACK, NOSE } = TABLE;
     const eye = [0, 1, 2].map(i => -(cam.R[i] * cam.t[0] + cam.R[3 + i] * cam.t[1] + cam.R[6 + i] * cam.t[2]));
     const lamps = [0.2, 0.5, 0.8].map(k => [W / 2, L * k, 1700]);
     const hits = balls.map(b => { const [u, v] = cam.project(b.x, b.y, R); return { ...b, u, v, r: cam.ballRadius(b.x, b.y) * 1.15 + 2 }; });
     const buf = new Float32Array(width * height * 3);
-    const spots = [[W / 2, BAULK], [W / 2 - D, BAULK], [W / 2 + D, BAULK], [W / 2, L / 2], [W / 2, L * 0.75], [W / 2, L - BLACK]];
+    const spots = POOL ? [] : [[W / 2, BAULK], [W / 2 - D, BAULK], [W / 2 + D, BAULK], [W / 2, L / 2], [W / 2, L * 0.75], [W / 2, L - BLACK]];
     const pockets = [[-25, -25], [W + 25, -25], [-45, L / 2], [W + 45, L / 2], [-25, L + 25], [W + 25, L + 25]];
 
     function tableColour(u, v) {
@@ -75,14 +79,14 @@
       if (out > 0) {
         if (pockets.some(p => Math.hypot(p[0] - cx, p[1] - cy) < 52)) return [8, 8, 8];
         if (out < 50) return cloth.map(c => c * 0.86);
-        if (out < 170) return [74, 36, 18];
-        return [26, 22, 30];
+        if (out < 170) return POOL ? [74, 80, 78] : [74, 36, 18];
+        return POOL ? [30, 50, 150] : [26, 22, 30];
       }
       const [x, y] = cam.unproject(u, v, 0);
       if (x < 0 || x > W || y < 0 || y > L) return cloth.map(c => c * 0.45);
       const light = (0.82 + 0.25 * Math.exp(-(((x - W / 2) / 900) ** 2)) * (0.8 + 0.2 * Math.cos((y / L) * 18))) * (0.92 + 0.12 * y / L);
-      const inD = y < BAULK && Math.abs(Math.hypot(x - W / 2, y - BAULK) - D) < 3;
-      if (Math.abs(y - BAULK) < 3 || inD) return [190, 200, 180].map(c => c * light);
+      const inD = y < BAULK && Math.abs(POOL ? Math.abs(x - W / 2) - 183 : Math.hypot(x - W / 2, y - BAULK) - D) < 3;
+      if (Math.abs(y - BAULK) < 3 || inD) return (POOL ? [226, 232, 236] : [190, 200, 180]).map(c => c * light);
       if (spots.some(s => Math.hypot(s[0] - x, s[1] - y) < 7)) return [40, 60, 40];
       let shadow = 1;
       for (const b of balls) for (const l of lamps) {
@@ -106,7 +110,9 @@
         if (t < bt) { bt = t; best = { b, d, n: o.map((c, i) => (c + t * d[i]) / R) }; }
       }
       if (!best) return null;
-      const { b, d, n } = best, base = RGB[b.colour];
+      const { b, d, n } = best;
+      let base = RGB[b.colour];
+      if (b.colour === 'nine') { const a = b.x + b.y; if (Math.abs(n[0] * Math.cos(a) * 0.8 + n[1] * Math.sin(a) * 0.8 + n[2] * 0.6) < 0.5) base = GOLD; }   // its stripe
       let diffuse = 0.3, spec = 0;
       const dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2], refl = d.map((c, i) => c - 2 * dn * n[i]);
       for (const l of lamps) {

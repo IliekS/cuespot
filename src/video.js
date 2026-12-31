@@ -4,7 +4,7 @@
 // player, after the browser has asked for permission. Nothing is recorded or sent.
 (function () {
   'use strict';
-  const $ = id => document.getElementById(id), app = window.SnookermapApp;
+  const $ = id => document.getElementById(id), app = window.SnookermapApp, POOL = Snooker.GAME === '9ball';
   const PAUSE = 30, WIDTH = 1280;     // ms between looks; widest picture used
   const ROLLING = 6;    // ms between looks while balls move, when more looks make the motion truer
   const SAME = 150;     // ms to wait for a new picture before looking at the same one again
@@ -153,7 +153,7 @@
     tiny.width = 96; tiny.height = 54;
     v.muted = true; v.srcObject = s; v.play();
     // Browsers keep old copies of worker files even when the page is reloaded.
-    worker = new Worker('src/worker.js?' + Date.now());
+    worker = new Worker('src/worker.js?' + (POOL ? 'game=9ball&' : '') + Date.now());
     rev = 0;                    // a new worker counts from the start too
     worker.onerror = e => app.say('The table finder stopped: ' + e.message);
     let before = null, still = 0, last = 0, seen = 0, fixed = false, id = 0, asked = null, shown = null, pause = PAUSE;
@@ -262,7 +262,7 @@
       if (data.main) app.placed();
       fixed = data.locked;
       shown = data.main ? asked : null;
-      app.setLive(!!data.main && differ(lately(), shown) < CUT);
+      app.setLive(!!data.main && !data.blocked && differ(lately(), shown) < CUT);
       if (data.table) app.showTable(data.table, data.time);
       pause = data.main && data.moving ? ROLLING : PAUSE;
       if (!embedError) app.say(data.failed ? 'This picture could not be read: ' + data.failed : describe(data));
@@ -271,13 +271,15 @@
     grab();
   }
 
-  function describe({ main, moving, table, byHand }) {
+  function describe({ main, moving, blocked, table, byHand }) {
     if (app.placing()) return byHand ? 'The corners do not match the table yet. Drag all four to where the cushion edges meet.' : HOW;
     if (!table) return 'Waiting for the main camera view of the table…';
-    if (!table.balls.length) return 'Reading the table…';
-    const reds = table.balls.filter(b => b.colour === 'red').length, count = `${reds} ${reds === 1 ? 'red' : 'reds'}, ${table.balls.length - reds} other balls.`;
-    const exact = table.shift ? ' Calibrated from a full rack.' : ' Positions get more exact once a full rack has been shown.';
-    return (main ? paused ? 'Paused. ' : moving ? 'Balls moving. ' : 'Up to date. ' : 'Another camera is on, so the last table is kept. ') + count + exact;
+    if (!table.balls.length) return blocked ? 'A player is over the table. Waiting until all of it is in view.' : 'Reading the table…';
+    const reds = table.balls.filter(b => b.colour === 'red').length, numbered = table.balls.filter(b => b.colour !== 'white').length;
+    const count = POOL ? `${numbered} numbered ${numbered === 1 ? 'ball' : 'balls'}${numbered < table.balls.length ? ' and the white' : ''}.`
+      : `${reds} ${reds === 1 ? 'red' : 'reds'}, ${table.balls.length - reds} other balls.`;
+    const exact = POOL ? '' : table.shift ? ' Calibrated from a full rack.' : ' Positions get more exact once a full rack has been shown.';
+    return (blocked ? 'A player is over the table, so the last clear view is kept. ' : main ? paused ? 'Paused. ' : moving ? 'Balls moving. ' : 'Up to date. ' : 'Another camera is on, so the last table is kept. ') + count + exact;
   }
 
   function stop() {

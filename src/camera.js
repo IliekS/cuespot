@@ -7,7 +7,16 @@
 (function (root) {
   'use strict';
 
-  const TABLE = {
+  // Which game: the page and the worker are loaded with ?game=9ball for American nine-ball.
+  const GAME = root.Snooker && root.Snooker.GAME || (/[?&]game=9ball\b/.test(root.location ? root.location.search : '') ? '9ball' : 'snooker');
+  const TABLE = GAME === '9ball' ? {
+    W: 1270,          // a nine-foot table: 50 by 100 inches between the cushion noses
+    L: 2540,
+    R: 28.575,        // 2 1/4 inch balls
+    NOSE: 36,
+    CUSHION: 50,
+    BAULK: 635,       // the head string, a quarter of the way down the table
+  } : {
     W: 1778,          // playing width, cushion nose to cushion nose
     L: 3569,          // playing length
     R: 26.25,         // ball radius
@@ -316,5 +325,5 @@
     return saved.corners.map(([u, v]) => [u + drift[0], v + drift[1]]);
   }
 
-  root.Snooker = Object.assign(root.Snooker || {}, { TABLE, homography, applyH, makeCamera, calibrate, calibrateFromSpots, fitLines, repairCorners, spots, rack, solve });
+  root.Snooker = Object.assign(root.Snooker || {}, { GAME, TABLE, homography, applyH, makeCamera, calibrate, calibrateFromSpots, fitLines, repairCorners, spots, rack, solve });
 })(globalThis);

@@ -2,17 +2,21 @@
 // WebGL directly. Positions are the same millimetres as everywhere else: x to the right
 // and y away as the broadcast camera sees the table, and z up from the cloth. The table is
 // modelled on the Strachan ones at tournaments: mahogany rails, pale leather over the pockets.
+// For nine-ball it is a pool table with grey cloth and wood, black pockets and numbered balls.
 (function () {
   'use strict';
-  const { W, L, R, BAULK, D, BLACK } = Snooker.TABLE;
+  const { W, L, R, BAULK, D = 0, BLACK = 0 } = Snooker.TABLE, POOL = Snooker.GAME === '9ball';
   const MAX = 32;                       // balls drawn at most
-  const EDGE = 50, RAIL = 130, TOP = 42, NOSE = 37;   // cushion width, table edge, rail and nose height
-  const COLOURS = { red: [0.62, 0.012, 0.02], white: [0.9, 0.84, 0.66], yellow: [0.88, 0.53, 0.015], green: [0.004, 0.16, 0.09], brown: [0.22, 0.06, 0.018], blue: [0.012, 0.09, 0.56], pink: [0.86, 0.24, 0.31], black: [0.008, 0.008, 0.01] };
+  const EDGE = 50, RAIL = POOL ? 160 : 130, TOP = 42, NOSE = 37;   // cushion width, table edge, rail and nose height
+  const COLOURS = POOL ? { white: [0.9, 0.86, 0.72], one: [0.88, 0.5, 0.012], two: [0.045, 0.34, 0.55], three: [0.62, 0.012, 0.02], four: [0.84, 0.23, 0.29], five: [0.115, 0.045, 0.24], six: [0.004, 0.19, 0.09], seven: [0.27, 0.07, 0.015], eight: [0.008, 0.008, 0.01], nine: [0.008, 0.008, 0.01] }
+    : { red: [0.62, 0.012, 0.02], white: [0.9, 0.84, 0.66], yellow: [0.88, 0.53, 0.015], green: [0.004, 0.16, 0.09], brown: [0.22, 0.06, 0.018], blue: [0.012, 0.09, 0.56], pink: [0.86, 0.24, 0.31], black: [0.008, 0.008, 0.01] };
   const NAMES = Object.keys(COLOURS);
   // The official templates are not public. These are the figures usually given for match tables:
   // 3 1/2 inches between the jaws at the corners. In the middle 4 inches is usual, but that
   // looks too wide beside broadcast pictures seen from the same place; 92 mm fits them.
-  const CORNER = 88.9 / 2, MIDDLE = 92 / 2;                    // pocket radii
+  // Pool: 4 inches at the corners, as the World Nineball Tour asks for. The middle ones open
+  // from this to about 4 5/8 inches between the ends of the cushions.
+  const CORNER = (POOL ? 101.6 : 88.9) / 2, MIDDLE = 92 / 2;   // pocket radii
   // Each hole is widest just where the jaws end, at the back of the cushions.
   const BACK = EDGE - CORNER / Math.SQRT2;                        // from the cushion lines to the middle of a corner pocket
   const POCKETS = [[-BACK, -BACK], [W + BACK, -BACK], [-BACK, L + BACK], [W + BACK, L + BACK], [-EDGE, L / 2], [W + EDGE, L / 2]];
@@ -20,6 +24,7 @@
   // --- Shaders ---------------------------------------------------------------
 
   const f = n => Number(n).toFixed(4);
+  const CLOTH = POOL ? 'vec3(0.2, 0.268, 0.315)' : 'vec3(0.006, 0.142, 0.036)';
   const COMMON = `#version 300 es
     precision highp float; precision highp int;
     const float R = ${f(R)}, W = ${f(W)}, L = ${f(L)};
@@ -27,7 +32,7 @@
     const vec2 HALF = vec2(430.0, 470.0);            // half their size
     uniform mat4 uView; uniform vec3 uEye;
     uniform vec4 uBall[${MAX}];                      // x, y, how solid, colour
-    uniform vec3 uColour[8]; uniform int uCount;
+    uniform vec3 uColour[${NAMES.length}]; uniform int uCount;
     vec2 lamp(int i) { return vec2(W * 0.5, L * (float(i) * 2.0 + 1.0) / 6.0); }
     vec3 film(vec3 c) { c = c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14); return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
     // Light reaching p on a surface facing n, less what the balls keep out.
@@ -65,7 +70,8 @@
     uniform vec2 uPocket[6]; uniform sampler2D uName;
     uniform float uFlip;    // 1 when baulk is the far end
     const vec3 BACK = vec3(0.006, 0.008, 0.012);     // the dark hall
-    const vec3 CLOTH = vec3(0.006, 0.142, 0.036);
+    const vec3 CLOTH = ${CLOTH};
+    const bool POOL = ${POOL};
     float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
     float noise(vec2 p) { vec2 i = floor(p), u = fract(p); u = u * u * (3.0 - 2.0 * u);
       return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y); }
@@ -76,17 +82,19 @@
       if ((vKind == 2 || vKind > 5) && dot(n, eye) < 0.0) n = -n;
       vec2 mouth = uPocket[0];                       // the nearest pocket
       for (int i = 0; i < 6; i++) { float d = distance(vPos.xy, uPocket[i]) - (i < 4 ? ${f(CORNER)} : ${f(MIDDLE)}); if (d < hole) { hole = d; mouth = uPocket[i]; } }
-      if ((vKind < 2 || (vKind == 3 && vPos.z < -169.0)) && hole < 0.0) discard;
+      if ((vKind < 2 || (!POOL && vKind == 3 && vPos.z < -169.0)) && hole < 0.0) discard;
       if (vKind == 0) {
         float grain = noise(vPos.xy * 0.9) * 0.6 + noise(vPos.xy * vec2(0.23, 0.05)) * 0.4;
         c = CLOTH * (1.0 + (grain - 0.5) * 0.28 * exp(-far / 2200.0) + (noise(vPos.xy * 0.004) - 0.5) * 0.08);
         vec2 p = uFlip > 0.5 ? vec2(W - vPos.x, L - vPos.y) : vPos.xy;
         float line = mark(abs(p.y - ${f(BAULK)}), 1.8) * step(0.0, p.x) * step(p.x, W);
         vec2 q = p - vec2(W * 0.5, ${f(BAULK)});
-        if (q.y < 0.0) line = max(line, mark(abs(length(q) - ${f(D)}), 1.8));
-        c = mix(c, vec3(0.62, 0.68, 0.6), line * 0.75);
+        if (POOL) { if (q.y < 0.0 && p.y > 0.0) line = max(line, mark(abs(abs(q.x) - 183.0), 1.8)); }   // the break box
+        else if (q.y < 0.0) line = max(line, mark(abs(length(q) - ${f(D)}), 1.8));
+        c = mix(c, POOL ? vec3(0.8) : vec3(0.62, 0.68, 0.6), line * 0.75);
         float spot = min(min(length(q), length(vec2(abs(q.x) - ${f(D)}, q.y))), min(length(p - vec2(W, L) * 0.5), min(length(p - vec2(W * 0.5, L * 0.75)), length(p - vec2(W * 0.5, L - ${f(BLACK)})))));
-        c = mix(c, vec3(0.015), mark(spot, 5.0) * 0.8);
+        if (POOL) c = mix(c, vec3(0.8), mark(length(p - vec2(W * 0.5, L - ${f(BAULK)})), 6.0) * 0.8);   // the foot spot
+        else c = mix(c, vec3(0.015), mark(spot, 5.0) * 0.8);
         // The cushions keep some light from the cloth beside them.
         float side = min(min(vPos.x, W - vPos.x), min(vPos.y, L - vPos.y));
         c *= lit(vPos, n, -1) * mix(0.42, 1.0, smoothstep(-25.0, 75.0, side)) * mix(0.35, 1.0, smoothstep(0.0, 34.0, hole));
@@ -102,14 +110,20 @@
         vec2 g = along ? vec2(vPos.y, vPos.x - vPos.z) : vec2(vPos.x, vPos.y - vPos.z);
         float ring = noise(vec2(g.x * 0.004, g.y * 0.11 + noise(g * vec2(0.003, 0.03)) * 4.0)), fine = noise(g * vec2(0.02, 0.9));
         c = mix(vec3(0.075, 0.007, 0.006), vec3(0.2, 0.022, 0.016), ring * 0.7 + fine * 0.3);
+        if (POOL) c = mix(vec3(0.055, 0.052, 0.048), vec3(0.15, 0.14, 0.128), ring * 0.6 + fine * 0.4);
         float gloss = 0.045;
+        if (POOL && vKind == 2 && n.z > 0.9) {       // the sights: every eighth of the length, a quarter of the width
+          vec2 at = along ? vec2(abs(fract(vPos.y / L * 8.0 + 0.5) - 0.5) * L / 8.0, max(-vPos.x, vPos.x - W) - 100.0) : vec2(abs(fract(vPos.x / W * 4.0 + 0.5) - 0.5) * W / 4.0, max(-vPos.y, vPos.y - L) - 100.0);
+          c = mix(c, vec3(0.75, 0.73, 0.66), mark(length(at), 6.0));
+        }
         if (vKind == 8) {
           c = mix(vec3(0.05, 0.026, 0.017), vec3(0.1, 0.055, 0.036), ring * 0.7 + fine * 0.3); gloss = 0.02;
           float t = abs(n.y) > 0.5 ? (vPos.x - W * 0.5) * -sign(n.y) : (vPos.y - L * 0.5) * sign(n.x);
           if (abs(n.y) <= 0.5) t -= sign(t) * L * 0.25;         // the long sides carry it twice
           vec2 at = vec2(t / 340.0 + 0.5, (vPos.z + 148.0) / 85.0);
           float ink = texture(uName, clamp(at, 0.0, 1.0)).a;
-          if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) c = mix(c, vec3(0.5, 0.36, 0.17), ink * 0.85);
+          if (POOL) c = vec3(0.022, 0.021, 0.02) * (0.8 + 0.4 * ring);
+          else if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) c = mix(c, vec3(0.5, 0.36, 0.17), ink * 0.85);
         }
         c *= mix(0.3 + 0.35 * max(0.0, dot(n, eye)), lit(vPos, n, -1), smoothstep(0.2, 0.9, n.z));
         if (vKind == 8) c *= mix(0.45, 1.0, smoothstep(-36.0, -70.0, vPos.z));   // the rail above shades it
@@ -127,13 +141,14 @@
         float seam = abs(vPos.z + 4.0);
         c *= mix(0.55, 1.0, smoothstep(0.8, 2.6, seam));
         c = mix(c, vec3(0.75, 0.6, 0.45), step(0.45, fract(turn_ * 22.0)) * (1.0 - smoothstep(0.8, 1.6, abs(seam - 5.0))) * step(vPos.z, 30.0));
+        if (POOL) c = vec3(0.02, 0.02, 0.022) * (0.8 + 0.4 * pore);
         float up = smoothstep(0.1, 0.9, n.z);
         c *= mix(0.2 + 0.42 * max(0.0, dot(n, eye)), lit(vPos, n, -1) * 0.95, up);
         c *= mix(0.3, 1.0, smoothstep(-1.0, 9.0, hole));
         vec3 h = normalize(eye + normalize(vec3(lamp(int(clamp(vPos.y / L * 3.0, 0.0, 2.0))), LAMP) - vPos));
         c += 0.06 * pow(max(0.0, dot(n, h)), 28.0);
       } else if (vKind == 3) {
-        c = vec3(0.05, 0.03, 0.02) * smoothstep(-110.0, 42.0, vPos.z);
+        c = (POOL ? vec3(0.014) : vec3(0.05, 0.03, 0.02)) * smoothstep(-110.0, 42.0, vPos.z);
       } else if (vKind == 7) {
         // Knotted cord: see-through between two sets of slanting threads.
         vec2 q = vPos.xy - mouth; float a = atan(q.y, q.x) * 26.0 / 6.28318, z = vPos.z / 13.0;
@@ -145,7 +160,7 @@
         float out_ = length(max(d, 0.0));
         c = mix(BACK, vec3(0.007, 0.018, 0.12) * (0.86 + 0.28 * noise(vPos.xy * 0.02)) * (0.92 + 0.16 * noise(vPos.xy * 0.3)) * smoothstep(-150.0, 800.0, out_), exp(-out_ / 1900.0));
       } else {
-        c = vec3(0.075, 0.012, 0.009) * (0.12 + 0.5 * pow(max(0.0, dot(n, eye)), 1.5)) * mix(0.35, 1.0, smoothstep(-170.0, -330.0, vPos.z));
+        c = (POOL ? vec3(0.03, 0.029, 0.027) : vec3(0.075, 0.012, 0.009)) * (0.12 + 0.5 * pow(max(0.0, dot(n, eye)), 1.5)) * mix(0.35, 1.0, smoothstep(-170.0, -330.0, vPos.z));
       }
       outColour = vec4(film(c * 1.2), 1.0);
     }`;
@@ -156,9 +171,24 @@
     void main() { vN = aPos; vBall = gl_InstanceID; gl_Position = uView * vec4(aPos * R + vec3(uBall[vBall].xy, R), 1.0); }`;
   const BALL_FS = `${COMMON}
     in vec3 vN; flat in int vBall; out vec4 outColour;
+    uniform sampler2D uName;
+    // The 9's stripe and the numbers in their white circles. They always face the viewer, as
+    // the video does not show how a ball has turned.
+    vec3 paint(vec3 own, vec3 n) {
+      int id = int(uBall[vBall].w);
+      if (id == 0) return own;
+      vec3 d = normalize(vec3(normalize(uEye.xy - uBall[vBall].xy) * 0.94, 0.34)), side = normalize(cross(vec3(0, 0, 1), d));
+      vec2 q = vec2(dot(n, side), dot(n, cross(d, side)));
+      float w = 0.02 + fwidth(q.y);
+      if (id == 9) own = mix(own, uColour[1], 1.0 - smoothstep(0.52 - w, 0.52 + w, abs(q.y)));
+      if (dot(n, d) < 0.0) return own;
+      float ink = texture(uName, vec2((float(id) - 0.5 + clamp(q.x / 0.92, -0.49, 0.49)) / 9.0, clamp(0.5 + q.y / 0.92, 0.0, 1.0))).a;
+      return mix(own, mix(vec3(0.85, 0.83, 0.76), vec3(0.01), ink), 1.0 - smoothstep(0.44 - w, 0.44 + w, length(q)));
+    }
     void main() {
       vec3 n = normalize(vN), p = n * R + vec3(uBall[vBall].xy, R), eye = normalize(uEye - p), own = uColour[int(uBall[vBall].w)];
-      vec3 cloth = vec3(0.006, 0.142, 0.036);
+      ${POOL ? 'own = paint(own, n);' : ''}
+      vec3 cloth = ${CLOTH};
       float shade = lit(p, n, vBall);
       // Light thrown back by the cloth reaches the underside.
       vec3 c = own * (shade + cloth * 1.3 * (0.5 - 0.5 * n.z) * smoothstep(0.0, 1.1, 1.0 + n.z));
@@ -218,11 +248,12 @@
     };
     // The jaws, from the back of the cushion to its nose: how far from the corner or from the
     // middle, and how deep. They curve in and then run straight into the pocket.
-    const BEND = 60, turnin = 45 * Math.PI / 180, slope = BEND * (1 - Math.cos(turnin)), foot = EDGE - 2 * BACK;
+    // Those of a pool table are cut straight, with only the very corner rounded.
+    const BEND = POOL ? 8 : 60, turnin = 45 * Math.PI / 180, slope = BEND * (1 - Math.cos(turnin)), foot = EDGE - 2 * BACK;
     const cornerJaw = [], middleJaw = [];
     for (let i = 0; i < 6; i++) cornerJaw.push([foot + (EDGE - slope) * i / 6, EDGE - (EDGE - slope) * i / 6]);
     for (let i = 0; i <= 12; i++) { const a = turnin * (1 - i / 12); cornerJaw.push([foot + EDGE - slope + BEND * (Math.sin(turnin) - Math.sin(a)), BEND * (1 - Math.cos(a))]); }
-    for (let i = 0; i <= 18; i++) { const a = (1 - i / 18) * Math.PI / 2; middleJaw.push([MIDDLE + 58 * (1 - Math.sin(a)), EDGE * (1 - Math.cos(a))]); }
+    for (let i = 0; i <= 18; i++) { const a = (1 - i / 18) * Math.PI / 2; middleJaw.push(POOL ? [MIDDLE + 13 * i / 18, EDGE * (1 - i / 18)] : [MIDDLE + 58 * (1 - Math.sin(a)), EDGE * (1 - Math.cos(a))]); }
     cushion((s, d) => [s, -d], 0, W, cornerJaw, cornerJaw);
     cushion((s, d) => [s, L + d], 0, W, cornerJaw, cornerJaw);
     for (const x of [d => -d, d => W + d]) {
@@ -311,10 +342,11 @@
       const wall = (a0, a1, top) => {
         for (let i = 0; i < 36; i++) {
           const [p, q] = [i, i + 1].map(k => { const a = a0 + (a1 - a0) * k / 36; return [x + hole * Math.cos(a), y + hole * Math.sin(a)]; });
-          quad([...q, -110], [...p, -110], [...p, top], [...q, top], 3);
+          quad([...q, POOL ? -172 : -110], [...p, POOL ? -172 : -110], [...p, top], [...q, top], 3);
         }
       };
       wall(mid - half, mid + half, TOP - 15); wall(mid + half, mid - half + 2 * Math.PI, 0);
+      if (POOL) continue;           // its pockets are closed boxes
       // The net hangs from the leather and narrows to a rounded bottom.
       const sag = [[-104, 57], [-160, 58], [-215, 54], [-262, 45], [-292, 30], [-304, 8]];
       sheet(Array.from({ length: 33 }, (_, i) => { const a = i / 16 * Math.PI; return sag.map(([z, r_]) => [x + r_ * hole / 54 * Math.cos(a), y + r_ * hole / 54 * Math.sin(a), z]); }), 7, 1);
@@ -322,8 +354,8 @@
 
     const FLOOR = -860;
     flat(-9000, -9000, W + 9000, L + 9000, FLOOR, 4);
-    // Eight legs: a square block, a fluted column that narrows downwards, and a foot.
-    for (const x of [70, W - 70]) for (const y of [90, L * 0.36, L * 0.64, L - 90]) {
+    // Eight legs, or four for pool: a square block, a fluted column that narrows downwards, and a foot.
+    for (const x of [70, W - 70]) for (const y of POOL ? [L * 0.16, L * 0.84] : [90, L * 0.36, L * 0.64, L - 90]) {
       const box = (h, z0, z1, kind) => { const c = [[-h, -h], [h, -h], [h, h], [-h, h]]; c.forEach((p, i) => { const q = c[(i + 1) % 4]; quad([x + p[0], y + p[1], z0], [x + q[0], y + q[1], z0], [x + q[0], y + q[1], z1], [x + p[0], y + p[1], z1], kind); }); };
       box(82, -300, -168, 5); box(66, FLOOR, -790, 5);
       flat(x - 66, y - 66, x + 66, y + 66, -790, 5); flat(x - 82, y - 82, x + 82, y + 82, -300, 5);
@@ -395,12 +427,13 @@
       sizes.forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, stride, off); off += 4 * n; });
       return vao;
     }
-    // The maker's name, as it stands on the panel under the rails.
+    // The maker's name, as it stands on the panel under the rails. For pool, the numbers 1 to 9.
     function nameplate() {
       const c = document.createElement('canvas'), g = c.getContext('2d');
-      c.width = 1024; c.height = 256;
-      g.font = '600 190px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
-      g.fillText('Strachan', 512, 132, 980);
+      c.width = POOL ? 1152 : 1024; c.height = POOL ? 128 : 256;
+      g.font = POOL ? '700 92px "Segoe UI", Arial, sans-serif' : '600 190px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+      if (POOL) for (let i = 0; i < 9; i++) g.fillText(String(i + 1), 128 * i + 64, 68);
+      else g.fillText('Strachan', 512, 132, 980);
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
@@ -436,17 +469,18 @@
     const white = () => balls.find(b => b.colour === 'white');
 
     function face(x, y) { const dx = x - goal.x, dy = y - goal.y; if (Math.hypot(dx, dy) > R) goal.yaw = Math.atan2(dy, dx); }
-    // Towards the reds, or the nearest colour once they are gone.
+    // Towards the reds, or the nearest colour once they are gone. In nine-ball the lowest
+    // number is always the one to hit.
     function faceBalls() {
       const w = white(), others = balls.filter(b => b !== w), reds = others.filter(b => b.colour === 'red');
       if (reds.length) return face(reds.reduce((a, b) => a + b.x, 0) / reds.length, reds.reduce((a, b) => a + b.y, 0) / reds.length);
-      const next = others.sort((a, b) => Math.hypot(a.x - goal.x, a.y - goal.y) - Math.hypot(b.x - goal.x, b.y - goal.y))[0];
+      const next = POOL ? others.sort((a, b) => NAMES.indexOf(a.colour) - NAMES.indexOf(b.colour))[0] : others.sort((a, b) => Math.hypot(a.x - goal.x, a.y - goal.y) - Math.hypot(b.x - goal.x, b.y - goal.y))[0];
       if (next) face(next.x, next.y); else goal.yaw = Math.PI / 2;
     }
     function setMode(next) {
       mode = next;
       if (mode === 'cue') { Object.assign(goal, { pitch: 0.27, dist: 850, ahead: 1.1 }); rolled = fresh = true; follow(); }
-      else Object.assign(goal, { x: W / 2, y: L / 2, yaw: baulk === 'near' ? Math.PI / 2 : -Math.PI / 2, pitch: 0.68, dist: 4900, ahead: -0.18 });
+      else Object.assign(goal, { x: W / 2, y: L / 2, yaw: baulk === 'near' ? Math.PI / 2 : -Math.PI / 2, pitch: 0.68, dist: POOL ? 3700 : 4900, ahead: -0.18 });
       wake();
     }
     // The camera holds still during a shot, and only walks after the white once every ball

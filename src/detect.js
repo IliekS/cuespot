@@ -1447,5 +1447,5 @@
     return Math.min(part[1], part[0] + 0.3);
   }
 
-  Object.assign(S, { findTable, detect, findBaulk, tableFit, COLOURS });
+  Object.assign(S, { lineChoices, robustLine, hsv, findTable, detect, findBaulk, tableFit, COLOURS });
 })(globalThis);

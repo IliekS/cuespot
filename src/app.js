@@ -13,8 +13,15 @@
     drawPhoto(); drawOverlay();
   }
   let ink = pc;                 // the canvas that lines are being drawn on
-  const FILL = { red: '#c4161c', white: '#f5f1e3', yellow: '#f0c419', green: '#0c5a45', brown: '#7a431d', blue: '#1f57c3', pink: '#ee8fa5', black: '#17181b' };
+  // American nine-ball: a pool table, and balls known by their number.
+  const POOL = S.GAME === '9ball', GOLD = '#f2b90f';
+  const FILL = POOL ? { white: '#f5f1e3', one: GOLD, two: '#3f9fc4', three: '#cf1f23', four: '#ee8593', five: '#5f3f86', six: '#127a55', seven: '#8f4a1f', eight: '#17181b', nine: '#17181b' }
+    : { red: '#c4161c', white: '#f5f1e3', yellow: '#f0c419', green: '#0c5a45', brown: '#7a431d', blue: '#1f57c3', pink: '#ee8fa5', black: '#17181b' };
   const NAMES = Object.keys(FILL);
+  const label = name => POOL && name !== 'white' ? String(NAMES.indexOf(name)) : name;
+  document.body.classList.toggle('pool', POOL);
+  document.querySelector(`nav a:nth-child(${POOL ? 2 : 1})`).setAttribute('aria-current', 'page');
+  if (POOL) { document.title = 'Snookermap 9-ball'; $('flip').textContent = 'Swap head end'; $('palette').setAttribute('aria-label', 'Ball'); }
 
   // Ball x and y are in mm as the camera sees the table; `baulk` says which end is which.
   const state = { img: null, source: null, corners: null, cam: null, balls: [], baulk: 'near', picked: null, adding: null, edited: false, name: 'screenshot', shift: null, shiftFrom: '', view: null };
@@ -76,6 +83,8 @@
       draw();
       if (res.error) return say(res.error + ' Move the corner handles and choose Detect again.');
       const reds = state.balls.filter(b => b.colour === 'red').length, missing = S.COLOURS.filter(c => !state.balls.some(b => b.colour === c));
+      const seen = 10 - missing.length;
+      if (POOL) return say(`Found ${seen} ${seen === 1 ? 'ball' : 'balls'}.${missing.length ? ` Not seen: ${missing.map(label).join(', ')}.` : ''}${fitNote()}`);
       const list = reds + (reds === 1 ? ' red' : ' reds') + (missing.length ? `. Not seen: ${missing.join(', ')}.` : ' and all the colours.');
       say(`Found ${list}${fitNote()}`);
     }, 30);
@@ -104,7 +113,7 @@
   }
 
   const fitNote = () => state.cam.error > photo.width * 0.006
-    ? ' The corners do not quite fit a snooker table, so check them, and check that the picture is not cropped.' : '';
+    ? ' The corners do not quite fit a ' + (POOL ? 'nine-foot pool' : 'snooker') + ' table, so check them, and check that the picture is not cropped.' : '';
 
   // --- Drawing -------------------------------------------------------------
 
@@ -178,6 +187,11 @@
     ink.strokeStyle = 'rgba(255,220,80,.8)'; ink.lineWidth = s;
     const at = (x, y) => state.baulk === 'near' ? [x, y] : [W - x, L - y];
     path([at(0, BAULK), at(W, BAULK)]);
+    if (POOL) {
+      const [x, y] = at(W / 2, L - BAULK);   // the foot spot
+      path([[x - 22, y], [x + 22, y]]); path([[x, y - 22], [x, y + 22]]);
+      return;
+    }
     path(Array.from({ length: 31 }, (_, i) => at(W / 2 + D * Math.cos(Math.PI * i / 30), BAULK - D * Math.sin(Math.PI * i / 30))));
     for (const [x, y] of [[W / 2, L / 2], [W / 2, L * 0.75], [W / 2, L - BLACK]].map(p => at(...p))) {
       path([[x - 22, y], [x + 22, y]]); path([[x, y - 22], [x, y + 22]]);
@@ -210,33 +224,56 @@
     if (!lying()) tc.setTransform(k, 0, 0, k, 0, 0);
     else if (state.baulk === 'near') tc.setTransform(0, k, -k, 0, k * FULL_L, 0);
     else tc.setTransform(0, -k, k, 0, 0, k * FULL_W);
-    tc.fillStyle = '#4b2a17'; tc.fillRect(0, 0, FULL_W, FULL_L);
-    tc.fillStyle = '#0f5a35'; tc.fillRect(RAIL - 50, RAIL - 50, W + 100, L + 100);
-    tc.fillStyle = '#1b7d4a'; tc.fillRect(RAIL, RAIL, W, L);
+    tc.fillStyle = POOL ? '#4d4a46' : '#4b2a17'; tc.fillRect(0, 0, FULL_W, FULL_L);
+    tc.fillStyle = POOL ? '#71838f' : '#0f5a35'; tc.fillRect(RAIL - 50, RAIL - 50, W + 100, L + 100);
+    tc.fillStyle = POOL ? '#8ea2b0' : '#1b7d4a'; tc.fillRect(RAIL, RAIL, W, L);
+    if (POOL) {      // the sights on the rails
+      tc.fillStyle = '#e9e6dc';
+      const dot = (x, y) => { tc.beginPath(); tc.arc(...toMap(x, y), 7, 0, 7); tc.fill(); };
+      for (let i = 1; i < 4; i++) for (const y of [-92, L + 92]) dot(W * i / 4, y);
+      for (let i = 1; i < 8; i++) if (i !== 4) for (const x of [-92, W + 92]) dot(x, L * i / 8);
+    }
     tc.fillStyle = '#0c0d0c';
     for (const [x, y] of [[-22, -22], [W + 22, -22], [-42, L / 2], [W + 42, L / 2], [-22, L + 22], [W + 22, L + 22]]) {
-      tc.beginPath(); tc.arc(...toMap(x, y), y === L / 2 ? 46 : 44.5, 0, 7); tc.fill();
+      tc.beginPath(); tc.arc(...toMap(x, y), POOL ? y === L / 2 ? 52 : 54 : y === L / 2 ? 46 : 44.5, 0, 7); tc.fill();
     }
     const at = (x, y) => state.baulk === 'near' ? toMap(x, y) : toMap(W - x, L - y);
     tc.strokeStyle = 'rgba(255,255,255,.65)'; tc.lineWidth = 6;
     tc.beginPath(); tc.moveTo(...at(0, BAULK)); tc.lineTo(...at(W, BAULK)); tc.stroke();
-    tc.beginPath();
-    for (let i = 0; i <= 40; i++) { const a = Math.PI * i / 40, p = at(W / 2 + D * Math.cos(a), BAULK - D * Math.sin(a)); i ? tc.lineTo(...p) : tc.moveTo(...p); }
-    tc.stroke();
-    tc.fillStyle = 'rgba(255,255,255,.65)';
-    for (const p of [[W / 2 - D, BAULK], [W / 2, BAULK], [W / 2 + D, BAULK], [W / 2, L / 2], [W / 2, L * 0.75], [W / 2, L - BLACK]]) {
-      tc.beginPath(); tc.arc(...at(...p), 9, 0, 7); tc.fill();
+    if (POOL) {      // the lines of the break box, and the foot spot
+      for (const x of [W / 2 - 183, W / 2 + 183]) { tc.beginPath(); tc.moveTo(...at(x, 0)); tc.lineTo(...at(x, BAULK)); tc.stroke(); }
+      tc.fillStyle = 'rgba(255,255,255,.65)'; tc.beginPath(); tc.arc(...at(W / 2, L - BAULK), 9, 0, 7); tc.fill();
+    } else {
+      tc.beginPath();
+      for (let i = 0; i <= 40; i++) { const a = Math.PI * i / 40, p = at(W / 2 + D * Math.cos(a), BAULK - D * Math.sin(a)); i ? tc.lineTo(...p) : tc.moveTo(...p); }
+      tc.stroke();
+      tc.fillStyle = 'rgba(255,255,255,.65)';
+      for (const p of [[W / 2 - D, BAULK], [W / 2, BAULK], [W / 2 + D, BAULK], [W / 2, L / 2], [W / 2, L * 0.75], [W / 2, L - BLACK]]) {
+        tc.beginPath(); tc.arc(...at(...p), 9, 0, 7); tc.fill();
+      }
     }
     for (const b of state.balls) {
       const [u, v] = toMap(...(glide ? glide(b) : [b.x, b.y]));
       tc.globalAlpha = b.hidden ? 0.45 : 1;
       tc.beginPath(); tc.arc(u, v, R, 0, 7);
       tc.fillStyle = FILL[b.colour]; tc.fill();
+      if (POOL) drawNumber(b.colour, u, v);
       tc.lineWidth = 3; tc.strokeStyle = 'rgba(0,0,0,.55)'; tc.stroke();
       if (b === state.picked) { tc.beginPath(); tc.arc(u, v, R + 16, 0, 7); tc.lineWidth = 9; tc.strokeStyle = '#fff'; tc.stroke(); }
     }
     tc.globalAlpha = 1;
     if (view3d) view3d.update(state.balls.map(b => { const [x, y] = glide ? glide(b) : [b.x, b.y]; return { ...b, x, y }; }), state.baulk);
+  }
+
+  // The number, upright however the table lies, and the stripe of the 9.
+  function drawNumber(name, u, v) {
+    if (name === 'white') return;
+    tc.save(); tc.translate(u, v);
+    if (lying()) tc.rotate(state.baulk === 'near' ? -Math.PI / 2 : Math.PI / 2);
+    if (name === 'nine') { tc.save(); tc.beginPath(); tc.arc(0, 0, R, 0, 7); tc.clip(); tc.fillStyle = GOLD; tc.fillRect(-R, -0.62 * R, 2 * R, 1.24 * R); tc.restore(); }
+    tc.fillStyle = name === 'one' || name === 'nine' ? '#111' : '#fff'; tc.font = `700 ${1.5 * R}px "Segoe UI", system-ui, sans-serif`; tc.textAlign = 'center'; tc.textBaseline = 'middle';
+    tc.fillText(label(name), 0, 0.08 * R);
+    tc.restore(); tc.beginPath(); tc.arc(u, v, R, 0, 7);
   }
 
   // The same balls in 3D. Made the first time it is asked for.
@@ -332,6 +369,37 @@
     Object.assign(spot, { x: at.x + step[0], y: at.y + step[1], w: at.w + step[2] });
     Object.assign(spot, placeFloat());
   };
+  // The divider between video and table. 2D and 3D each keep their own place, as a share of
+  // the width, also for the next visit.
+  const divider = $('divider'), halves = divider.parentElement;
+  const sideOf = () => document.body.classList.contains('in3d') ? '--side3d' : '--side';
+  function setSide(px) {
+    const style = getComputedStyle(halves), room = halves.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    keepSide(sideOf(), px === null ? null : (100 * between(px, 260, room - 420) / room).toFixed(2) + '%');
+    placeFloat(); sizeTable(); drawPhoto(); drawOverlay();
+  }
+  function keepSide(name, share) {
+    if (share) halves.style.setProperty(name, share); else halves.style.removeProperty(name);
+    try { if (share) localStorage.setItem('snookermap' + name, share); else localStorage.removeItem('snookermap' + name); } catch { /* not allowed here: it holds until the page is closed */ }
+  }
+  for (const name of ['--side', '--side3d']) {
+    let share = null; try { share = localStorage.getItem('snookermap' + name); } catch { /* as above */ }
+    if (/^\d+(\.\d+)?%$/.test(share)) halves.style.setProperty(name, share);
+  }
+  {
+    const side = () => $('table').parentElement.clientWidth;
+    let from = null, to = 0, due = 0;
+    const apply = () => { due = 0; setSide(to); }, end = () => { if (due) { cancelAnimationFrame(due); apply(); } from = null; document.body.classList.remove('dividing'); };
+    divider.onpointerdown = e => { if (e.button) return; from = { x: e.clientX, w: side() }; divider.setPointerCapture(e.pointerId); document.body.classList.add('dividing'); };
+    divider.onpointermove = e => { if (!from) return; to = from.w + from.x - e.clientX; due = due || requestAnimationFrame(apply); };
+    divider.onpointerup = divider.onpointercancel = divider.onlostpointercapture = end;
+    divider.ondblclick = () => setSide(null);
+    divider.onkeydown = e => {
+      const step = { ArrowLeft: 20, ArrowRight: -20 }[e.key];
+      if (!step && e.key !== 'Home' || e.ctrlKey || e.metaKey) return;
+      e.preventDefault(); setSide(step ? side() + step : null);
+    };
+  }
   // The player's shape changes when another part of a shared page is shown.
   new ResizeObserver(() => { placeFloat(); drawOverlay(); }).observe($('player'));
 
@@ -347,8 +415,8 @@
       b.disabled = !ready;
       b.setAttribute('aria-pressed', String(b.dataset.colour === (state.picked ? state.picked.colour : state.adding)));
     }
-    $('hint').textContent = state.picked ? 'Pick a colour to change this ball, or drag it to move it.'
-      : state.adding ? `Click either picture to add a ${state.adding} ball.` : 'Drag a ball to move it. Pick a colour to add a ball.';
+    $('hint').textContent = state.picked ? `Pick a ${POOL ? 'number' : 'colour'} to change this ball, or drag it to move it.`
+      : state.adding ? `Click either picture to add the ${label(state.adding)}${POOL ? '' : ' ball'}.` : `Drag a ball to move it. Pick a ${POOL ? 'number' : 'colour'} to add a ball.`;
   }
 
   // --- Editing -------------------------------------------------------------
@@ -422,7 +490,9 @@
 
   for (const colour of NAMES) {
     const b = document.createElement('button');
-    b.dataset.colour = colour; b.title = colour; b.style.background = FILL[colour]; b.setAttribute('aria-label', colour);
+    b.dataset.colour = colour; b.title = label(colour); b.style.background = FILL[colour]; b.setAttribute('aria-label', label(colour));
+    if (POOL && colour !== 'white') b.textContent = label(colour);
+    if (colour === 'nine') b.style.background = `linear-gradient(${FILL.nine} 22%, #b8860b 22% 78%, ${FILL.nine} 78%)`;
     b.onclick = () => {
       if (state.picked) { state.picked.colour = colour; state.edited = true; } else state.adding = state.adding === colour ? null : colour;
       draw();
@@ -506,11 +576,11 @@
   $('saveJson').onclick = () => {
     // Saved with x from the left cushion and y from the baulk cushion, looking up the table.
     const out = {
-      units: 'mm', origin: 'left end of the baulk cushion', table: { width: W, length: L },
-      image: { width: photo.width, height: photo.height }, corners: state.corners.map(c => c.map(v => Math.round(v * 10) / 10)), baulkEnd: state.baulk, calibrated: !!state.shift,
+      units: 'mm', origin: `left end of the ${POOL ? 'head' : 'baulk'} cushion`, table: { width: W, length: L },
+      image: { width: photo.width, height: photo.height }, corners: state.corners.map(c => c.map(v => Math.round(v * 10) / 10)), ...(POOL ? { headEnd: state.baulk } : { baulkEnd: state.baulk, calibrated: !!state.shift }),
       balls: state.balls.map(b => {
         const [x, y] = state.baulk === 'near' ? [b.x, b.y] : [W - b.x, L - b.y], [u, v] = state.cam.project(b.x, b.y, R);
-        return { colour: b.colour, x: Math.round(x), y: Math.round(y), pixel: [Math.round(u), Math.round(v)] };
+        return { ...(POOL ? { ball: label(b.colour) } : { colour: b.colour }), x: Math.round(x), y: Math.round(y), pixel: [Math.round(u), Math.round(v)] };
       }),
     };
     save(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }), `${state.name}-balls.json`);
