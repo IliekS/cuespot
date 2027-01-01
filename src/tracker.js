@@ -28,6 +28,12 @@
   // The whole picture when little would be left out, and null when no table shows.
   function tablePart(corners, width, height) {
     if (!corners) return null;
+    if (S.GAME === '9ball' && S.isTopView(corners)) {
+      const us = corners.map(c => c[0]), vs = corners.map(c => c[1]), w = (Math.max(...us) - Math.min(...us)) / 0.66, h = w * 9 / 16;
+      const x0 = Math.max(0, (Math.max(...us) + Math.min(...us) - w) / 2), y0 = Math.max(0, (Math.max(...vs) + Math.min(...vs) - h) / 2), x1 = Math.min(width, x0 + w), y1 = Math.min(height, y0 + h);
+      if (!(h > 60)) return null;
+      return (x1 - x0) * (y1 - y0) > 0.7 * width * height ? [0, 0, 1, 1] : [x0 / width, y0 / height, (x1 - x0) / width, (y1 - y0) / height];
+    }
     const far = (corners[0][1] + corners[1][1]) / 2, near = (corners[2][1] + corners[3][1]) / 2, h = (near - far) / 0.6, w = h * 16 / 9;
     const x = corners.reduce((a, c) => a + c[0], 0) / 4 - w / 2, y = far - 0.2 * h;
     if (!(h > 60) || !isMainView(corners.map(([u, v]) => [u - x, v - y]), w, h)) return null;
@@ -174,18 +180,31 @@
   const STUCK = 60000;  // ms: a player never covers the table this long, so it must be something else
   const QUIET = 400;    // ms without changes before the whole table is checked carefully
   const CHECK = 10000;  // ms: longest time between such checks while things keep changing
+  const ALIKE = [['one', 'five', 'seven', 'nine'], ['three', 'four', 'five', 'seven'], ['two', 'ten', 'eight', 'four']];     // balls one may take for another from above
   const middle = a => { a = a.slice().sort((p, q) => p - q); const h = a.length >> 1; return a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2; };
 
   // Everything needed to turn a series of video frames into a table. The main camera does
   // not move during a match, so the table position is settled once and then kept. Corners
   // are held as fractions of the picture, because the player can change size.
+  // In pool there may be a second camera, high above the table. It gets a table position of
+  // its own, and both show the same balls.
   function createWatcher(hand) {
     const tracker = createTracker();
-    let ends = { near: 0, far: 0 }, sightings = [], corners = null, locked = false, byHand = false, best = 0;
-    let rack = null, shift = null, last = null, hue, clock = 0;
+    let ends, sightings, corners, locked, byHand, best, memory, hue;      // of the camera that is on
+    let rack = null, shift = null, last = null, clock = 0;
+    const POOL = S.GAME === '9ball', views = {};
+    let on = 'end', from = 'end';      // the camera that is on, and the one the table was last seen from
+    let agreed = false;     // is known which way round the one above sees the table?
+    let named = [];                    // the balls as last seen from the end, where they are told apart best
+    const fresh = () => ({ ends: { near: 0, far: 0 }, sightings: [], corners: null, locked: false, byHand: false, best: 0, memory: null, hue: undefined });
+    const keep = () => { views[on] = { ends, sightings, corners, locked, byHand, best, memory, hue }; };
+    const load = name => { on = name; ({ ends, sightings, corners, locked, byHand, best, memory, hue } = views[name]); };
+    const turnTo = name => { if (name === on) return; keep(); load(name); };
+    const clear = () => { views.end = fresh(); views.top = fresh(); load('end'); from = 'end'; agreed = false; named = []; };
+    clear();
     // What the last look saw, so that the next one can stick to what changed.
     let blocked = 0, seen = 0;     // for how long a player has covered part of the table
-    let memory = null, checked = 0, changed = 0, unchecked = false, rolling = false;
+    let checked = 0, changed = 0, unchecked = false, rolling = false;
     const cams = new Map();
     const drift = (a, b) => Math.max(...a.map((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1])));
     const inPixels = (c, w, h) => c.map(([x, y]) => [x * w, y * h]);
@@ -216,25 +235,77 @@
 
     // Corners set by hand win over everything; null looks for the table afresh.
     function setCorners(next) {
-      if (next) { place(next, 1280, 720); locked = byHand = true; return; }
-      tracker.reset();
-      ends = { near: 0, far: 0 }; sightings = []; corners = rack = shift = last = memory = null; locked = byHand = false; best = 0;
+      if (next) {
+        if (POOL) { turnTo(S.isTopView(inPixels(next, 1280, 720)) ? 'top' : 'end'); if (on === 'top') agreed = false; }
+        place(next, 1280, 720); locked = byHand = true; return;
+      }
+      tracker.reset(); clear();
+      rack = shift = last = null;
     }
 
     // Until it is locked: the middle of the largest group of sightings that agree.
     function sight(img, now) {
-      const { width, height } = img, seen = S.findTable(img);
-      if (!seen || !isMainView(seen, width, height)) return false;
+      const { width, height } = img, above = on === 'top';
+      let seen = above ? S.findTop(img) : S.findTable(img);
+      if (!seen || !(above || isMainView(seen, width, height))) return false;
+      if (above && corners && half(seen, corners, width)) seen = turned(seen);
       const at = seen.map(([u, v]) => [u / width, v / height]);
       sightings.push(at); at.time = now;
       if (sightings.length > 40) sightings.shift();
       let group = [];
       for (const s of sightings) { const g = sightings.filter(o => drift(o, s) < AGREE); if (g.length >= group.length) group = g; }
       const next = at.map((_, i) => [0, 1].map(k => middle(group.map(g => g[i][k]))));
-      if (corners && drift(corners, next) > AGREE) { tracker.reset(); rack = null; }
+      if (corners && drift(corners, next) > AGREE && from === on) { tracker.reset(); rack = null; }
       place(next, width, height);
       locked = group.length >= LOCK && now - group[0].time >= SPAN;
       return group.includes(at);
+    }
+
+    // The table the other way round.
+    const turned = ([a, b, c, d]) => [c, d, a, b], around = (x, y) => [W - x, L - y];
+    const half = (seen, known, width) => Math.abs(seen[0][0] / width - known[0][0]) > Math.abs(seen[2][0] / width - known[0][0]);
+
+    // Which camera is on: one that is known already, or else one that is found now.
+    function choose(img, now) {
+      if (!POOL) return locked ? matches(img) : sight(img, now);
+      for (const name of [on, on === 'end' ? 'top' : 'end']) if (views[name] && (turnTo(name), locked) && matches(img)) return true;
+      for (const name of ['top', 'end']) if ((turnTo(name), !locked) && sight(img, now)) return true;
+      turnTo(from);
+      return false;
+    }
+
+    // From above it cannot be seen which end the other camera is behind. The balls tell, as most
+    // lie where they were when that one was last on, and otherwise the head string does.
+    // Returns true when the picture must be looked at again.
+    function agree(balls) {
+      const other = views[on === 'top' ? 'end' : 'top'];
+      if (!other.corners || !last) return false;
+      let turn = 0;
+      if (from !== on) {
+        const same = to => balls.filter(b => { const [x, y] = to(b.x, b.y); return last.balls.some(k => k.colour === b.colour && Math.hypot(k.x - x, k.y - y) < 60); }).length;
+        turn = same(around) - same((x, y) => [x, y]);
+      }
+      if (Math.abs(turn) < 2) {
+        const sure = e => Math.abs(e.near - e.far) > 2 ? Math.sign(e.near - e.far) : 0;
+        turn = agreed ? 0 : -sure(ends) * sure(other.ends);
+      }
+      if (!turn) return false;
+      agreed = true;
+      if (turn < 0) return false;
+      // The one above is turned round, and with it the balls if they were last seen from there.
+      const flip = v => ({ corners: turned(v.corners), sightings: v.sightings.map(s => Object.assign(turned(s), { time: s.time })), ends: { near: v.ends.far, far: v.ends.near }, memory: null });
+      if (on === 'top') { ({ corners, sightings, ends, memory } = flip({ corners, sightings, ends })); } else Object.assign(other, flip(other));
+      if (from === 'top') { tracker.move(around); last = { ...last, balls: last.balls.map(b => { const [x, y] = around(b.x, b.y); return { ...b, x, y }; }) }; }
+      return on === 'top';
+    }
+
+    // From above an orange and a brown ball look much the same, as do others. One that lies where
+    // it was seen from the end of the table is the same ball.
+    function nameAlike(balls) {
+      const at = b => named.find(k => Math.hypot(k.x - b.x, k.y - b.y) < 0.9 * R), sure = balls.filter(b => { const k = at(b); return k && k.colour === b.colour; }).length;
+      if (sure < 3 || 2 * sure < balls.length) return balls;
+      const out = balls.map(b => { const k = at(b); return k && ALIKE.some(g => g.includes(k.colour) && g.includes(b.colour)) ? { ...b, colour: k.colour } : b; });
+      return new Set(out.map(b => b.colour)).size === out.length ? out : balls;
     }
 
     // Once it is locked: does this picture show the table in that place?
@@ -251,8 +322,13 @@
       clock = now;
       img = S.liftButton(img);
       const { width, height } = img, other = () => ({ main: false, locked, byHand, table: last });
-      const settled = locked;
-      if (!(locked ? matches(img) : sight(img, now))) return other();
+      const was = { end: views.end.locked, top: views.top.locked }; was[on] = locked;
+      if (!choose(img, now)) return other();
+      const settled = was[on];
+      if (from !== on) {      // the same balls, so what is known about them goes along
+        const old = views[from].memory; memory = { ...(memory || {}) };
+        if (old) for (const k of ['usual', 'pink', 'ten']) if (old[k] !== undefined) memory[k] = old[k];
+      }
       const plain = camera(width, height);
       if (!plain) return other();
       if (Math.max(ends.near, ends.far) < 12) { const b = S.findBaulk(img, plain); if (b.sure) ends[b.end]++; }
@@ -260,8 +336,11 @@
       memory.hold = blocked < STUCK;
       // Quick looks only follow what changes. Check everything once the table is quiet.
       if ((unchecked && now - changed > QUIET) || (now - checked > CHECK && !rolling)) memory.pixels = null;
-      const baulk = ends.far >= ends.near ? 'far' : 'near', found = S.detect(img, plain, memory);
+      const both = agreed ? views[on === 'top' ? 'end' : 'top'].ends : { near: 0, far: 0 };
+      const baulk = ends.far + both.far >= ends.near + both.near ? 'far' : 'near', found = S.detect(img, plain, memory);
       if (found.error) return other();
+      if (POOL && !found.blocked && agree(found.balls)) return look(img, now, paused);
+      if (found.blocked && from !== on && !agreed && last && last.balls.length) return other();
       hue = found.hue;
       // With a player over the table (told in nine-ball only) nothing is read: clothes look like
       // balls. The table stays as it was when all of it was last in view.
@@ -275,25 +354,27 @@
       if (found.full) { checked = now; unchecked = false; } else if (found.changed) { changed = now; unchecked = true; }
       // A full rack shows exactly where things are, so use every one that appears.
       if (found.full && found.balls.filter(q => q.colour === 'red').length >= 13) {
-        const was = shift, k = S.calibrateFromSpots(inPixels(corners, width, height), plain, found.balls, baulk);
+        const before = shift, k = S.calibrateFromSpots(inPixels(corners, width, height), plain, found.balls, baulk);
         if (!k.error && k.reds >= 13) {
           rack = { baulk, balls: found.balls.map(q => { const [u, v] = plain.project(q.x, q.y, R); return { colour: q.colour, u: u / width, v: v / height }; }) };
           shift = k.shift; locked = true;   // everything fits, so the corners are right
-          if (!was) tracker.reset();
+          if (!before) tracker.reset();
         }
       }
       if (locked && !settled) best = S.tableFit(img, plain);   // what a good match looks like from now on
+      if (on === 'top') found.balls = nameAlike(found.balls);
       const cam = shift ? camera(width, height, shift) : plain;
       const move = (x, y) => cam.unproject(...plain.project(x, y, R), R);
       const { balls, moving } = tracker.update(found.balls.map(q => { const [x, y] = move(q.x, q.y); return { ...q, x, y }; }),
         (x, y, colour) => found.why(...plain.unproject(...cam.project(x, y, R), R), colour), now,
         black => found.streaks(black).map(q => { const [x, y] = move(q.x, q.y); return { ...q, x, y }; }), paused);
-      rolling = moving;
+      rolling = moving; from = on;
+      if (on === 'end') named = balls.filter(b => !b.moving).map(b => ({ ...b }));
       last = { balls, baulk, corners: inPixels(corners, width, height), shift, width, height, usual: found.usual };
       return { main: true, full: found.full, moving, locked, byHand, table: last };
     }
     // After a break the balls may be anywhere, but the table is still in the same place.
-    function restart() { tracker.reset(); memory = last = null; }
+    function restart() { tracker.reset(); memory = last = null; keep(); for (const v of Object.values(views)) v.memory = null; named = []; }
     if (hand) setCorners(hand);
     return { look, setCorners, restart };
   }

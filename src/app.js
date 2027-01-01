@@ -52,7 +52,7 @@
     photo.width = c.width; photo.height = c.height;
     $('stage').classList.add('loaded');
     $('lines').hidden = false;
-    const seen = S.findTable(state.img), found = seen && (S.repairCorners(seen, state.view, c.width) || seen);
+    const seen = (S.findTop && S.findTop(state.img)) || S.findTable(state.img), found = seen && (S.repairCorners(seen, state.view, c.width) || seen);
     state.corners = found || [[0.33, 0.12], [0.67, 0.12], [0.8, 0.88], [0.2, 0.88]].map(([x, y]) => [x * c.width, y * c.height]);
     recalibrate();
     if (found) {

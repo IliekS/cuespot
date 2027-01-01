@@ -171,7 +171,12 @@
     return lookAt([W / 2 + (o.side || 0), -(o.back ?? 3300), o.up ?? 3300], [W / 2 + (o.side || 0) * 0.3, L * 0.4, 0], width * (o.zoom ?? 1.3), width, height);
   }
 
+  // High above the table, which lies on its side: turn 1 has the far end on the right, -1 on the left.
+  function topCamera(width, height, { turn = 1, side = 60, up = 5200 } = {}) {
+    return lookAt([W / 2 + turn * side, L / 2, up], [W / 2, L / 2, 0], width * 0.64 * up / L, width, height);
+  }
+
   const noseCorners = cam => [[0, L], [W, L], [W, 0], [0, 0]].map(([x, y]) => cam.project(x, y, TABLE.NOSE));
 
-  root.SnookerDemo = { RGB, random, opening, scatter, cushions, render, broadcastCamera, noseCorners };
+  root.SnookerDemo = { RGB, random, opening, scatter, cushions, render, broadcastCamera, topCamera, noseCorners };
 })(globalThis);

@@ -109,6 +109,14 @@
     };
   }
 
+  // True for corners seen from a camera high above the table, with the table lying on its
+  // side in the picture. It may be either way round.
+  function isTopView([fl, fr, nr, nl]) {
+    const gone = (a, b) => [b[0] - a[0], b[1] - a[1]], far = gone(fl, fr), near = gone(nl, nr), left = gone(nl, fl), right = gone(nr, fr);
+    const ratio = (Math.hypot(...left) + Math.hypot(...right)) / (Math.hypot(...far) + Math.hypot(...near)) / (TABLE.L / TABLE.W);
+    return ratio > 0.9 && ratio < 1.1 && left[0] * far[1] > 0 && [far, near].every(([u, v]) => Math.abs(u) < 0.08 * Math.abs(v)) && [left, right].every(([u, v]) => Math.abs(v) < 0.08 * Math.abs(u));
+  }
+
   // corners: image points [farLeft, farRight, nearRight, nearLeft] of the
   // rectangle formed by the cushion noses. Assumes an uncropped video frame,
   // so the optical centre is the middle of the image.
@@ -121,7 +129,7 @@
     const { W, L, NOSE } = TABLE;
     const { shift, pins = [], cornerWeight = 1 } = options;
     const world = [[0, L], [W, L], [W, 0], [0, 0]].map(([x, y], i) => shift ? [x + shift[i][0], y + shift[i][1]] : [x, y]);
-    const S = Math.max(width, height);
+    const S = Math.max(width, height), top = isTopView(corners);
     const img = corners.map(([u, v]) => [(u - width / 2) / S, (v - height / 2) / S]);
     const h = homography(world.map(([x, y]) => [x / 1000, y / 1000]), img);
     if (!h) return null;
@@ -131,7 +139,8 @@
     const a2 = h[0] ** 2 + h[3] ** 2 - h[1] ** 2 - h[4] ** 2, b2 = h[6] ** 2 - h[7] ** 2;
     const w = -(a1 * b1 + a2 * b2) / (a1 * a1 + a2 * a2);
     let best = null;
-    const starts = [w > 0.004 && w < 6 ? 1 / Math.sqrt(w) : 2, 1, 2, 4];
+    // From straight above the picture hardly tells how near the camera is, so assume something usual.
+    const starts = top ? [1.5] : [w > 0.004 && w < 6 ? 1 / Math.sqrt(w) : 2, 1, 2, 4];
     for (const f0 of starts) {
       const fit = refine(f0);
       if (fit && (!best || fit.err < best.err)) best = fit;
@@ -141,7 +150,16 @@
     const cam = makeCamera(best.f * S, best.R, scale(best.t, 1000), width, height);
     // Root-mean-square distance between clicked and modelled corners, in pixels.
     cam.error = best.err * S;
-    return cam;
+    return top ? onto(cam) : cam;
+
+    // The same camera with the picture stretched a little, so that the corners are exactly where
+    // they should be. From above, a screenshot that is cropped or not quite in proportion shows.
+    function onto(cam) {
+      const at = world.map(([x, y]) => cam.project(x, y, NOSE)), there = homography(at, corners), back = homography(corners, at);
+      if (!there || !back) return cam;
+      const { project, unproject } = cam;
+      return { ...cam, top: true, project: (x, y, z) => applyH(there, ...project(x, y, z)), unproject: (u, v, z) => unproject(...applyH(back, u, v), z) };
+    }
 
     function refine(f0) {
       let c1 = [h[0] / f0, h[3] / f0, h[6]], c2 = [h[1] / f0, h[4] / f0, h[7]], c3 = [h[2] / f0, h[5] / f0, h[8]];
@@ -169,6 +187,7 @@
           out.push(k * (f * (R[3] * x + R[4] * y + R[5] * z + t[1]) / d - v));
         };
         world.forEach(([X, Y], i) => add(X / 1000, Y / 1000, z, img[i], cornerWeight));
+        if (top) out.push(0.003 * p[0]);
         for (const p of pins) add(p.x / 1000, p.y / 1000, p.z / 1000, [(p.u - width / 2) / S, (p.v - height / 2) / S], p.weight || 1);
         return out;
       };
@@ -325,5 +344,5 @@
     return saved.corners.map(([u, v]) => [u + drift[0], v + drift[1]]);
   }
 
-  root.Snooker = Object.assign(root.Snooker || {}, { GAME, TABLE, homography, applyH, makeCamera, calibrate, calibrateFromSpots, fitLines, repairCorners, spots, rack, solve });
+  root.Snooker = Object.assign(root.Snooker || {}, { GAME, TABLE, isTopView, homography, applyH, makeCamera, calibrate, calibrateFromSpots, fitLines, repairCorners, spots, rack, solve });
 })(globalThis);

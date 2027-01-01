@@ -87,5 +87,35 @@ check(off[off.length >> 1] < 4 && off[Math.floor(off.length * 0.95)] < 12, `posi
   const few = blue.filter(b => ['white', 'two', 'nine'].includes(b.colour)), n = S.detect(Demo.render(low, few, { seed: 11, cloth: [60, 165, 215] }), plain, {});
   check(right(n, few) === few.length && n.balls.length === few.length, `no 10 is seen where there is none, ${n.balls.length - right(n, few)} wrong`);
 }
+{
+  // A camera high above the table, which then lies on its side, either way round.
+  const off = [], ends = []; let there = 0, hits = 0, wrong = 0;
+  for (const turn of [1, -1]) for (const [seed, cloth] of [[3], [12, [60, 165, 215]]]) {
+    const truth = Demo.topCamera(1280, 720, { turn }), balls = Demo.scatter(Demo.random(seed), 0), img = Demo.render(truth, balls, cloth ? { seed, cloth } : { seed }), q = S.findTop(img);
+    there += balls.length; if (!q) continue;
+    ends.push(...Demo.noseCorners(truth).map((p, i) => { const c = q[turn > 0 ? i : (i + 2) % 4]; return Math.hypot(p[0] - c[0], p[1] - c[1]); }));
+    for (const b of S.detect(img, S.calibrate(q, 1280, 720)).balls) { const t = balls.find(t => t.colour === b.colour), [x, y] = turn > 0 ? [b.x, b.y] : [W - b.x, L - b.y], d = t ? Math.hypot(t.x - x, t.y - y) : 1e9; if (d < 30) { hits++; off.push(d); } else wrong++; }
+  }
+  off.sort((a, b) => a - b);
+  check(ends.length === 16 && Math.max(...ends) < 2, `from above the table is found too, corners within ${Math.max(...ends).toFixed(1)} px`);
+  check(hits >= 0.95 * there && !wrong && off[off.length - 1] < 10, `and ${hits} of ${there} balls on it, ${wrong} wrong, at most ${off[off.length - 1].toFixed(0)} mm off`);
+  check(S.findTop(Demo.render(Demo.broadcastCamera(1280, 720, view), Demo.scatter(Demo.random(3), 0), { seed: 3 })) === null, 'the camera behind the table is not taken for one above it');
+}
+for (const turn of [1, -1]) {
+  // The broadcast goes from one camera to the other and back: the balls stay where they are.
+  const balls = Demo.scatter(Demo.random(12), 0), less = balls.filter(b => b.colour !== 'three'), low = Demo.broadcastCamera(1280, 720, view), high = Demo.topCamera(1280, 720, { turn });
+  const w = S.createWatcher(), worst = (r, list) => Math.max(...list.map(t => { const b = r.table.balls.find(b => b.colour === t.colour); return b ? Math.hypot(b.x - t.x, b.y - t.y) : 1e9; }));
+  let t = 0, r; const show = (cam, list, n) => { const img = Demo.render(cam, list, { seed: 5 }); for (let i = 0; i < n; i++) r = w.look(img, t += 700); };
+  show(low, balls, 7); const a = worst(r, balls), base = r.table.baulk;
+  show(high, balls, 2); const b = worst(r, balls), main = r.main && S.isTopView(r.table.corners), same = r.table.baulk === base;
+  show(high, less, 6); const c = worst(r, less), gone = r.table.balls.length === less.length;
+  show(low, less, 2); const d = worst(r, less);
+  check(main && same && Math.max(a, b, c, d) < 20, `${turn > 0 ? 'to a camera above and back' : 'the same with that one the other way round'}: balls at most ${Math.max(a, b, c, d).toFixed(0)} mm off`);
+  check(gone && !S.isTopView(r.table.corners) && r.table.balls.length === less.length, 'and one potted meanwhile is gone in both');
+  // Seen from above first, it is turned to fit once the other camera shows.
+  const v = S.createWatcher(); let q; t = 0;
+  for (const cam of [high, low, high]) { const img = Demo.render(cam, balls, { seed: 7 }); for (let i = 0; i < 6; i++) q = v.look(img, t += 700); }
+  check(q.main && worst(q, balls) < 20, `and when that camera comes first, ${worst(q, balls).toFixed(0)} mm`);
+}
 check(S.findTable({ width: 640, height: 360, data: new Uint8ClampedArray(640 * 360 * 4).fill(128) }) === null, 'a plain picture has no table');
 process.exitCode = failed ? 1 : 0;

@@ -19,7 +19,7 @@ onmessage = ({ data }) => {
   if (data.scan) {      // where in a shared page or window is the table?
     const img = { data: pixelsOf(data), width: data.width, height: data.height };
     let part = null;
-    try { part = Snooker.tablePart(Snooker.findTable(img, 0.015), img.width, img.height); } catch { /* none, then */ }
+    try { part = Snooker.tablePart((Snooker.findTop && Snooker.findTop(img)) || Snooker.findTable(img, 0.015), img.width, img.height); } catch { /* none, then */ }
     postMessage({ scan: true, part, rev });
     return;
   }
