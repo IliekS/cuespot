@@ -479,6 +479,8 @@
   // The outer edge, but not underneath, where every ball is in shade.
   const RIM = DISC.map(([a, b]) => Math.hypot(a, b) > 0.7 && b < 0.5);
 
+  const CORE = DISC.map(([a, b]) => Math.hypot(a, b) < 0.6), CORES = CORE.filter(Boolean).length;
+
   // What only depends on the camera: which pixels show the bed, and where balls can be.
   let kept = null;
   function viewOf(cam, width, height) {
@@ -596,11 +598,12 @@
     function shares(u, v, r, whole) {
       const inside = new Float64Array(N), around = new Float64Array(N);
       const far = v < farEdge + 0.8 * r;     // against the far cushion
-      let n = 0, m = 0, beyond = 0, bed = 0, cloth1 = 0, cloth2 = 0, shiny = 0, golden = 0, dark = 0, ends = 0, edge = 0, on = null, rim = 0, rims = 0, t = -1;
+      let n = 0, m = 0, beyond = 0, bed = 0, cloth1 = 0, cloth2 = 0, shiny = 0, golden = 0, dark = 0, ends = 0, edge = 0, on = null, rim = 0, rims = 0, core = 0, t = -1;
       for (const [a, b] of DISC) {
         const x = Math.floor(u + a * r), y = Math.floor(v + b * r), i = y * w + x; t++;
         if (x < 0 || y < 0 || x >= w || y >= h || skip[i] === 1 || (skip[i] && !whole)) continue;
         if (RIM[t]) { rims++; rim += maps[EIGHT][i]; }
+        if (CORE[t]) core += maps[EIGHT][i];
         n++; bed += zone[i] === 1; cloth1 += plain[i]; shiny += glare[i]; golden += gold[i]; dark += navy[i]; ends += pale[i]; for (let c = 0; c < N; c++) inside[c] += maps[c][i];
       }
       let ring = RING;
@@ -630,7 +633,7 @@
         m++; cloth2 += plain[i];
       }
       for (let c = 0; c < N; c++) { inside[c] /= n || 1; around[c] /= m || 1; if (edge > 4) around[c] = Math.max(around[c], on[c] / edge); }
-      return { inside, around, seen: n / DISC.length, bed: bed / DISC.length, open: m ? cloth2 / m : 1, wide: cloth2 / (far ? Math.max(m, 10) : RING.length), plain: n ? cloth1 / n : 1, shiny: n ? shiny / n : 0, gold: n ? golden / n : 0, navy: n ? dark / n : 0, pale: n ? ends / n : 0, beyond: beyond / RING.length, rim: rims ? rim / rims : 0 };
+      return { inside, around, seen: n / DISC.length, bed: bed / DISC.length, open: m ? cloth2 / m : 1, wide: cloth2 / (far ? Math.max(m, 10) : RING.length), plain: n ? cloth1 / n : 1, shiny: n ? shiny / n : 0, gold: n ? golden / n : 0, navy: n ? dark / n : 0, pale: n ? ends / n : 0, beyond: beyond / RING.length, rim: rims ? rim / rims : 0, core: core / CORES };
     }
     // How well a disc is one certain ball, 0..1.
     function suits(q, name) {
@@ -646,10 +649,12 @@
       if (name === 'ten') return Math.min(1, 1.15 * (q.navy + q.pale)) * ramp(q.navy, 0.08, 0.17) * ramp(q.pale, 0.14, 0.21) - 0.6 * Math.max(b[I('two')], b[WHITE]) - 2 * Math.max(0, q.gold - 0.04) - 2 * Math.max(0, a[EIGHT] - 0.35) - 1.5 * Math.max(0, a[FIVE] - 0.1) - (0.4 + 1.6 * ramp(q.pale, 0.36, 0.26)) * Math.max(0, (q.beyond || 0) - 0.05);
       const c = I(name), own = a[c] + (c === WHITE ? 0 : Math.min(0.22, 0.8 * Math.max(q.shiny, a[WHITE]))) + (c === WHITE || c === EIGHT ? 0 : 0.35 * Math.min(0.3, a[EIGHT]));
       let s = Math.min(1, own) - 0.7 * b[c];
-      if (blue && name === 'eight') s += ramp(a[EIGHT], 0.35, 0.45) * Math.min(0.2, 0.5 * q.navy);     // blue cloth mirrored in its edge
+      // Blue cloth is mirrored in its edge, and in most of a small one far away. Only the middle is black
+      // then. The 2 is dark just below, and the 4 and the 6 show their own colour somewhere.
+      if (blue && name === 'eight') s = Math.max(s + ramp(a[EIGHT], 0.35, 0.45) * Math.min(0.2, 0.5 * q.navy), Math.min(0.7, s + (cam.top ? 0 : 1) * ramp(q.core || 0, 0.25, 0.4) * ramp(q.navy + a[EIGHT], 0.75, 0.95) * ramp(q.pale, 0.16, 0.08) * ramp(a[I('six')], 0.12, 0.04) * ramp(a[FIVE], 0.2, 0.12) * 0.35));
       if (name === 'one') s -= 4 * Math.max(0, q.rim - 0.03) + 2.5 * Math.max(0, a[EIGHT] - 0.06) + 1.5 * Math.max(0, a[WHITE] - 0.25);
       if (name === 'white') s -= 1.5 * Math.max(0, q.navy - 0.1) + (blue ? 2.5 * Math.max(0, q.gold - 0.06) : 0);
-      if (name === 'two') s -= 1.5 * Math.max(0, q.pale - 0.15);
+      if (name === 'two') s -= 1.5 * Math.max(0, q.pale - 0.15) + (blue && !cam.top ? 0.4 * ramp(q.core || 0, 0.35, 0.65) : 0);
       if (name === 'eight') s -= 2 * Math.max(0, q.gold - 0.05) + 0.6 * b[c];     // a sleeve or glove goes on beside it
       return s;
     }

@@ -117,5 +117,13 @@ for (const turn of [1, -1]) {
   for (const cam of [high, low, high]) { const img = Demo.render(cam, balls, { seed: 7 }); for (let i = 0; i < 6; i++) q = v.look(img, t += 700); }
   check(q.main && worst(q, balls) < 20, `and when that camera comes first, ${worst(q, balls).toFixed(0)} mm`);
 }
+{
+  // Far away on light blue cloth most of the 8 mirrors the cloth, and only its middle is black.
+  const cam = Demo.broadcastCamera(1280, 720, { ...view, zoom: 1.1 }), list = [{ colour: 'eight', x: 490, y: 2070 }, { colour: 'white', x: 760, y: 1300 }, { colour: 'six', x: 900, y: 1900 }];
+  const img = Demo.render(cam, list, { seed: 5, cloth: [60, 165, 215] }), [u, v] = cam.project(490, 2070, R), r = cam.ballRadius(490, 2070);
+  for (let y = Math.floor(v - r); y <= v + r; y++) for (let x = Math.floor(u - r); x <= u + r; x++) { const d = Math.hypot(x + 0.5 - u, y + 0.5 - v) / r; if (d < 1) { const k = 4 * (y * 1280 + x), c = d < 0.58 ? [18, 22, 48] : [4, 50, 104]; for (let i = 0; i < 3; i++) img.data[k + i] = c[i]; } }
+  const got = S.detect(img, cam).balls;
+  check(got.length === 3 && list.every(t => got.some(b => b.colour === t.colour && Math.hypot(b.x - t.x, b.y - t.y) < 20)), `an 8 that mirrors the cloth is found far away (${got.map(b => b.colour).join()})`);
+}
 check(S.findTable({ width: 640, height: 360, data: new Uint8ClampedArray(640 * 360 * 4).fill(128) }) === null, 'a plain picture has no table');
 process.exitCode = failed ? 1 : 0;
