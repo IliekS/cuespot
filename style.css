@@ -39,7 +39,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 20px clamp(260px, va
 #palette button { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 2px solid var(--line); }
 /* Nine-ball has no fixed places for the balls to calibrate from. */
 .pool #spots, .pool #calibration { display: none; }
-.pool #palette button { width: 29px; height: 29px; font-size: 14px; font-weight: 600; color: #fff; }
+.pool #palette { gap: 2px; }
+.pool #palette button { width: 25px; height: 25px; font-size: 13px; font-weight: 600; color: #fff; }
 #palette button[aria-pressed=true] { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } #divider { display: none; } .map { max-width: 380px; width: 100%; margin: 0 auto; } }
 #link { display: flex; gap: 8px; flex: 1 1 340px; max-width: 640px; }

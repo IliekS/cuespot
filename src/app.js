@@ -13,15 +13,26 @@
     drawPhoto(); drawOverlay();
   }
   let ink = pc;                 // the canvas that lines are being drawn on
-  // American nine-ball: a pool table, and balls known by their number.
+  // American nine-ball and ten-ball: a pool table, and balls known by their number.
   const POOL = S.GAME === '9ball', GOLD = '#f2b90f', SPOT = '#c8202a';
-  const FILL = POOL ? { white: '#f5f1e3', one: GOLD, two: '#3f9fc4', three: '#cf1f23', four: '#ee8593', five: '#5f3f86', six: '#127a55', seven: '#8f4a1f', eight: '#17181b', nine: '#17181b' }
+  const FILL = POOL ? { white: '#f5f1e3', one: GOLD, two: '#3f9fc4', three: '#cf1f23', four: '#ee8593', five: '#5f3f86', six: '#127a55', seven: '#8f4a1f', eight: '#17181b', nine: '#17181b', ten: '#17181b' }
     : { red: '#c4161c', white: '#f5f1e3', yellow: '#f0c419', green: '#0c5a45', brown: '#7a431d', blue: '#1f57c3', pink: '#ee8fa5', black: '#17181b' };
   const NAMES = Object.keys(FILL);
+  // The usual set of pool balls has a purple 4, an orange 5 and a white 9 and 10 with their stripes. The
+  // colours above are those of the set made for television.
+  const TV = { ...FILL }, USUAL = { ...FILL, two: '#1c3f9e', four: '#5f3f86', five: '#e8691c', nine: '#f5f1e3', ten: '#f5f1e3' };
+  const STRIPE = { nine: () => GOLD, ten: () => FILL.two };
+  // A third set has an orange 5 as well, but a pink 4.
+  function setBalls(usual) {
+    usual = usual || false;
+    if (!POOL || state.usual === usual) return;
+    state.usual = usual; Object.assign(FILL, usual ? USUAL : TV, usual === 'pink' ? { four: TV.four } : {});
+    for (const b of $('palette').children) if (b.dataset.colour !== 'white') paint(b);
+  }
   const label = name => POOL && name !== 'white' ? String(NAMES.indexOf(name)) : name;
   document.body.classList.toggle('pool', POOL);
   document.querySelector(`nav a:nth-child(${POOL ? 1 : 2})`).setAttribute('aria-current', 'page');
-  if (POOL) { document.title = 'CueSpot 9-ball'; $('flip').textContent = 'Swap head end'; $('palette').setAttribute('aria-label', 'Ball'); }
+  if (POOL) { document.title = 'CueSpot 9-ball and 10-ball'; $('flip').textContent = 'Swap head end'; $('palette').setAttribute('aria-label', 'Ball'); }
 
   // Ball x and y are in mm as the camera sees the table; `baulk` says which end is which.
   const state = { img: null, source: null, corners: null, cam: null, balls: [], baulk: 'near', picked: null, adding: null, edited: false, name: 'screenshot', shift: null, shiftFrom: '', view: null };
@@ -79,12 +90,12 @@
     setTimeout(() => {
       if (!state.cam) return;      // a video was started meanwhile
       const res = S.detect(state.img, state.cam);
-      state.balls = res.balls; state.picked = null; state.edited = false;
+      setBalls(res.usual); state.balls = res.balls; state.picked = null; state.edited = false;
       draw();
       if (res.error) return say(res.error + ' Move the corner handles and choose Detect again.');
       const reds = state.balls.filter(b => b.colour === 'red').length, missing = S.COLOURS.filter(c => !state.balls.some(b => b.colour === c));
-      const seen = 10 - missing.length;
-      if (POOL) return say(`Found ${seen} ${seen === 1 ? 'ball' : 'balls'}.${missing.length ? ` Not seen: ${missing.map(label).join(', ')}.` : ''}${fitNote()}`);
+      const seen = S.COLOURS.length - missing.length, lost = missing.filter(c => c !== 'ten');      // nine-ball has no 10
+      if (POOL) return say(`Found ${seen} ${seen === 1 ? 'ball' : 'balls'}.${lost.length ? ` Not seen: ${lost.map(label).join(', ')}.` : ''}${fitNote()}`);
       const list = reds + (reds === 1 ? ' red' : ' reds') + (missing.length ? `. Not seen: ${missing.join(', ')}.` : ' and all the colours.');
       say(`Found ${list}${fitNote()}`);
     }, 30);
@@ -262,7 +273,7 @@
       if (b === state.picked) { tc.beginPath(); tc.arc(u, v, R + 16, 0, 7); tc.lineWidth = 9; tc.strokeStyle = '#fff'; tc.stroke(); }
     }
     tc.globalAlpha = 1;
-    if (view3d) view3d.update(state.balls.map(b => { const [x, y] = glide ? glide(b) : [b.x, b.y]; return { ...b, x, y }; }), state.baulk);
+    if (view3d) view3d.update(state.balls.map(b => { const [x, y] = glide ? glide(b) : [b.x, b.y]; return { ...b, x, y }; }), state.baulk, state.usual);
   }
 
   // The number, upright however the table lies, the stripe of the 9 and the spots of the white.
@@ -275,8 +286,8 @@
       tc.restore(); tc.beginPath(); tc.arc(u, v, R, 0, 7);
       return;
     }
-    if (name === 'nine') { tc.save(); tc.beginPath(); tc.arc(0, 0, R, 0, 7); tc.clip(); tc.fillStyle = GOLD; tc.fillRect(-R, -0.62 * R, 2 * R, 1.24 * R); tc.restore(); }
-    tc.fillStyle = name === 'one' || name === 'nine' ? '#111' : '#fff'; tc.font = `700 ${1.5 * R}px "Segoe UI", system-ui, sans-serif`; tc.textAlign = 'center'; tc.textBaseline = 'middle';
+    if (STRIPE[name]) { tc.save(); tc.beginPath(); tc.arc(0, 0, R, 0, 7); tc.clip(); tc.fillStyle = STRIPE[name](); tc.fillRect(-R, -0.62 * R, 2 * R, 1.24 * R); tc.restore(); }
+    tc.fillStyle = name === 'one' || name === 'nine' ? '#111' : '#fff'; tc.font = `700 ${(name === 'ten' ? 1.25 : 1.5) * R}px "Segoe UI", system-ui, sans-serif`; tc.textAlign = 'center'; tc.textBaseline = 'middle';
     tc.fillText(label(name), 0, 0.08 * R);
     tc.restore(); tc.beginPath(); tc.arc(u, v, R, 0, 7);
   }
@@ -493,12 +504,15 @@
     canvas.addEventListener('pointercancel', release);
   }
 
+  function paint(b) {
+    const c = b.dataset.colour;
+    b.style.background = STRIPE[c] ? `linear-gradient(${FILL[c]} 22%, ${c === 'nine' ? '#b8860b' : FILL.two} 22% 78%, ${FILL[c]} 78%)` : FILL[c];
+  }
   for (const colour of NAMES) {
     const b = document.createElement('button');
-    b.dataset.colour = colour; b.title = label(colour); b.style.background = FILL[colour]; b.setAttribute('aria-label', label(colour));
+    b.dataset.colour = colour; b.title = label(colour); paint(b); b.setAttribute('aria-label', label(colour));
     if (POOL && colour !== 'white') b.textContent = label(colour);
     if (POOL && colour === 'white') b.style.background = ['50% 24%', '73% 63%', '27% 63%'].map(at => `radial-gradient(circle at ${at}, ${SPOT} 3px, transparent 3.6px)`).join() + ',' + FILL.white;
-    if (colour === 'nine') b.style.background = `linear-gradient(${FILL.nine} 22%, #b8860b 22% 78%, ${FILL.nine} 78%)`;
     b.onclick = () => {
       if (state.picked) { state.picked.colour = colour; state.edited = true; } else state.adding = state.adding === colour ? null : colour;
       draw();
@@ -651,7 +665,8 @@
     setLive(on) { if (state.live !== on) { state.live = on; drawOverlay(); } },
     // Balls caught rolling stay where they were last seen.
     freeze() { for (const b of state.balls) b.moving = false; halt(); drawTable(); },
-    showTable({ balls, baulk, corners, shift, width, height }, time) {
+    showTable({ balls, baulk, corners, shift, width, height, usual }, time) {
+      setBalls(usual);
       if (!state.cam) setTimeout(() => app.setFrame(state.frame));
       if (photo.width !== width || photo.height !== height) { photo.width = width; photo.height = height; }
       Object.assign(state, { balls, baulk, corners, shift, cam: S.calibrate(corners, width, height, { shift }) });

@@ -8,9 +8,9 @@
   const { W, L, R, BAULK, D = 0, BLACK = 0 } = Snooker.TABLE, POOL = Snooker.GAME === '9ball';
   const MAX = 32;                       // balls drawn at most
   const EDGE = 50, RAIL = POOL ? 160 : 130, TOP = 42, NOSE = 37;   // cushion width, table edge, rail and nose height
-  const COLOURS = POOL ? { white: [0.9, 0.86, 0.72], one: [0.88, 0.5, 0.012], two: [0.045, 0.34, 0.55], three: [0.62, 0.012, 0.02], four: [0.84, 0.23, 0.29], five: [0.115, 0.045, 0.24], six: [0.004, 0.19, 0.09], seven: [0.27, 0.07, 0.015], eight: [0.008, 0.008, 0.01], nine: [0.008, 0.008, 0.01] }
+  const COLOURS = POOL ? { white: [0.9, 0.86, 0.72], one: [0.88, 0.5, 0.012], two: [0.045, 0.34, 0.55], three: [0.62, 0.012, 0.02], four: [0.84, 0.23, 0.29], five: [0.115, 0.045, 0.24], six: [0.004, 0.19, 0.09], seven: [0.27, 0.07, 0.015], eight: [0.008, 0.008, 0.01], nine: [0.008, 0.008, 0.01], ten: [0.008, 0.008, 0.01] }
     : { red: [0.62, 0.012, 0.02], white: [0.9, 0.84, 0.66], yellow: [0.88, 0.53, 0.015], green: [0.004, 0.16, 0.09], brown: [0.22, 0.06, 0.018], blue: [0.012, 0.09, 0.56], pink: [0.86, 0.24, 0.31], black: [0.008, 0.008, 0.01] };
-  const NAMES = Object.keys(COLOURS);
+  const NAMES = Object.keys(COLOURS), USUAL = { ...COLOURS, two: [0.012, 0.055, 0.36], four: COLOURS.five, five: [0.78, 0.13, 0.012], nine: COLOURS.white, ten: COLOURS.white };   // see app.js
   // The official templates are not public. These are the figures usually given for match tables:
   // 3 1/2 inches between the jaws at the corners. In the middle 4 inches is usual, but that
   // looks too wide beside broadcast pictures seen from the same place; 92 mm fits them.
@@ -172,7 +172,7 @@
   const BALL_FS = `${COMMON}
     in vec3 vN; flat in int vBall; out vec4 outColour;
     uniform sampler2D uName;
-    // The 9's stripe and the numbers in their white circles. They always face the viewer, as
+    // The stripes of the 9 and 10 and the numbers in their white circles. They always face the viewer, as
     // the video does not show how a ball has turned.
     vec3 paint(vec3 own, vec3 n) {
       int id = int(uBall[vBall].w);
@@ -184,9 +184,9 @@
       vec3 d = normalize(vec3(normalize(uEye.xy - uBall[vBall].xy) * 0.94, 0.34)), side = normalize(cross(vec3(0, 0, 1), d));
       vec2 q = vec2(dot(n, side), dot(n, cross(d, side)));
       float w = 0.02 + fwidth(q.y);
-      if (id == 9) own = mix(own, uColour[1], 1.0 - smoothstep(0.52 - w, 0.52 + w, abs(q.y)));
+      if (id > 8) own = mix(own, uColour[id == 9 ? 1 : 2], 1.0 - smoothstep(0.52 - w, 0.52 + w, abs(q.y)));
       if (dot(n, d) < 0.0) return own;
-      float ink = texture(uName, vec2((float(id) - 0.5 + clamp(q.x / 0.92, -0.49, 0.49)) / 9.0, clamp(0.5 + q.y / 0.92, 0.0, 1.0))).a;
+      float ink = texture(uName, vec2((float(id) - 0.5 + clamp(q.x / 0.92, -0.49, 0.49)) / 10.0, clamp(0.5 + q.y / 0.92, 0.0, 1.0))).a;
       return mix(own, mix(vec3(0.85, 0.83, 0.76), vec3(0.01), ink), 1.0 - smoothstep(0.44 - w, 0.44 + w, length(q)));
     }
     void main() {
@@ -431,12 +431,12 @@
       sizes.forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, stride, off); off += 4 * n; });
       return vao;
     }
-    // The maker's name, as it stands on the panel under the rails. For pool, the numbers 1 to 9.
+    // The maker's name, as it stands on the panel under the rails. For pool, the numbers 1 to 10.
     function nameplate() {
       const c = document.createElement('canvas'), g = c.getContext('2d');
-      c.width = POOL ? 1152 : 1024; c.height = POOL ? 128 : 256;
+      c.width = POOL ? 1280 : 1024; c.height = POOL ? 128 : 256;
       g.font = POOL ? '700 92px "Segoe UI", Arial, sans-serif' : '600 190px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
-      if (POOL) for (let i = 0; i < 9; i++) g.fillText(String(i + 1), 128 * i + 64, 68);
+      if (POOL) for (let i = 0; i < 10; i++) g.fillText(String(i + 1), 128 * i + 64, 68, 96);
       else g.fillText('Strachan', 512, 132, 980);
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -445,7 +445,9 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
+    let usual = false, tinted = false;      // which set of balls, and the one the colours are of
     function build() {
+      tinted = false;
       nameplate();
       solid = program(SOLID_VS, SOLID_FS); ball = program(BALL_VS, BALL_FS);
       const a = tableMesh(), b = sphereMesh();
@@ -473,7 +475,7 @@
     const white = () => balls.find(b => b.colour === 'white');
 
     function face(x, y) { const dx = x - goal.x, dy = y - goal.y; if (Math.hypot(dx, dy) > R) goal.yaw = Math.atan2(dy, dx); }
-    // Towards the reds, or the nearest colour once they are gone. In nine-ball the lowest
+    // Towards the reds, or the nearest colour once they are gone. In pool the lowest
     // number is always the one to hit.
     function faceBalls() {
       const w = white(), others = balls.filter(b => b !== w), reds = others.filter(b => b.colour === 'red');
@@ -539,6 +541,7 @@
     function draw() {
       const s = Math.min(2, window.devicePixelRatio || 1), w = Math.max(1, Math.round(canvas.clientWidth * s)), h = Math.max(1, Math.round(canvas.clientHeight * s));
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      if (usual !== tinted) { tinted = usual; for (const { p, u } of [solid, ball]) { gl.useProgram(p); gl.uniform3fv(u('uColour'), new Float32Array(NAMES.flatMap(n => (usual && !(usual === 'pink' && n === 'four') ? USUAL : COLOURS)[n]))); } }
       gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const eye = eyeOf(cam), view = matrix(eye, w / h);
       // Solid balls first, then those hidden from the broadcast camera, which are see-through.
@@ -606,7 +609,8 @@
       picture(done) { draw(); canvas.toBlob(done); },
       show(on) { if (on && !shown) { shown = fresh = true; follow(); Object.assign(cam, goal); wake(); } else shown = on; },
       // list: balls with x, y, colour, moving and hidden.
-      update(list, end) {
+      update(list, end, set) {
+        if (POOL && usual !== (set || false)) { usual = set || false; wake(); }
         const swap = end !== baulk;
         balls = list.map(b => ({ ...b, hidden: !!b.hidden })); baulk = end;
         if (swap && mode !== 'cue') setMode(mode);

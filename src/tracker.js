@@ -268,7 +268,7 @@
       const passed = Math.min(1000, now - seen); seen = now;
       if (found.blocked) {
         blocked += passed; rolling = false;
-        last = { baulk, corners: inPixels(corners, width, height), shift, width, height, balls: last ? last.balls.map(b => ({ ...b, moving: false })) : [] };
+        last = { baulk, corners: inPixels(corners, width, height), shift, width, height, usual: last && last.usual, balls: last ? last.balls.map(b => ({ ...b, moving: false })) : [] };
         return { main: true, blocked: true, full: false, moving: false, locked, byHand, table: last };
       }
       if (!found.large) blocked = 0;
@@ -289,7 +289,7 @@
         (x, y, colour) => found.why(...plain.unproject(...cam.project(x, y, R), R), colour), now,
         black => found.streaks(black).map(q => { const [x, y] = move(q.x, q.y); return { ...q, x, y }; }), paused);
       rolling = moving;
-      last = { balls, baulk, corners: inPixels(corners, width, height), shift, width, height };
+      last = { balls, baulk, corners: inPixels(corners, width, height), shift, width, height, usual: found.usual };
       return { main: true, full: found.full, moving, locked, byHand, table: last };
     }
     // After a break the balls may be anywhere, but the table is still in the same place.

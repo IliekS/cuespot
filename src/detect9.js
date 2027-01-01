@@ -7,7 +7,7 @@
   const S = root.Snooker;
   if (S.GAME !== '9ball') return;
   const { W, L, R, NOSE, BAULK } = S.TABLE, { lineChoices } = S;
-  const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'], COLOURS = ['white', ...NUMBERS];
+  const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'], COLOURS = ['white', ...NUMBERS];
   const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
   const ramp = (v, a, b) => clamp01((v - a) / (b - a));
 
@@ -357,8 +357,24 @@
     seven: (h, s, v) => Math.max(near(h, 12.5, 38, 2.5) * near(v, 0.36, 1, 0.1), near(h, 3, 38, 3) * near(v, 0.28, 0.6, 0.06)) * ramp(s, 0.32, 0.44),
     eight: (h, s, v) => ramp(v, 0.4, 0.3),
   };
+  // On light blue cloth. The 2 is a deeper and darker blue than the cloth, but never as dark as
+  // the 8, and all balls take on some of the blue, most of all the white and the dull 7.
+  const ON_BLUE = {
+    ...LIKE,
+    white: (h, s, v) => (h < 25 || h > 280 ? ramp(s, 0.3, 0.2) : ramp(s, 0.56, 0.46)) * ramp(v, 0.7, 0.82),
+    two: (h, s, v) => near(h, 204, 240, 4) * ramp(s, 0.7, 0.8) * near(v, 0.42, 0.68, 0.06),
+    rosy: (h, s, v) => Math.max(LIKE.rosy(h, s, v), near(h, -44, -20, 5) * ramp(s, 0.22, 0.3) * ramp(v, 0.6, 0.76)) * ramp(h, 9, 6),
+    five: (h, s, v) => Math.max(near(h, 218, 296, 6) * ramp(s, 0.18, 0.28) * ramp(s, 0.76, 0.66) * near(v, 0.5, 0.95, 0.07), near(h, 226, 300, 5) * ramp(s, 0.22, 0.32) * ramp(s, 0.8, 0.7) * near(v, 0.3, 0.95, 0.05)),
+    seven: (h, s, v) => Math.max(LIKE.seven(h, s, v), near(h, 9, 30, 3) * ramp(s, 0.5, 0.6) * ramp(v, 0.65, 0.75), Math.max(near(h, -40, 20, 5), near(h, 300, 330, 10)) * near(s, 0.2, 0.62, 0.08) * near(v, 0.34, 0.56, 0.05)),
+    // The cloth is mirrored in the lower half of the 6, which turns teal there.
+    six: (h, s, v) => Math.max(LIKE.six(h, s, v), near(h, 130, 191, 4) * ramp(s, 0.6, 0.72) * near(v, 0.22, 0.68, 0.06)),
+    eight: (h, s, v) => ramp(v, 0.4, 0.34) * (h > 130 && h < 188 && v > 0.2 ? ramp(s, 0.75, 0.6) : 1),
+  };
   const GOLD = (h, s, v) => near(h, 30, 62, 5) * ramp(s, 0.3, 0.42) * ramp(v, 0.45, 0.6);     // the stripe
-  const KINDS = ['white', 'one', 'two', 'rosy', 'five', 'six', 'seven', 'eight', 'nine'], CLASSES = KINDS.slice(0, 8), N = CLASSES.length, TESTS = CLASSES.map(c => LIKE[c]), FIVE = CLASSES.indexOf('five');
+  // The 10 is white with a dark blue stripe. Its white ends are seen in shade more than the cue ball is.
+  const NAVY = (h, s, v) => near(h, 195, 225, 5) * ramp(s, 0.3, 0.42) * near(v, 0.27, 0.74, 0.07);
+  const PALE = (h, s, v) => Math.max((h < 25 || h > 280 ? ramp(s, 0.24, 0.14) : ramp(s, 0.46, 0.36)) * ramp(v, 0.7, 0.82), near(h, 38, 150, 8) * ramp(s, 0.42, 0.34) * ramp(v, 0.42, 0.52));
+  const KINDS = ['white', 'one', 'two', 'rosy', 'five', 'six', 'seven', 'eight', 'nine', 'ten'], CLASSES = KINDS.slice(0, 8), N = CLASSES.length, GREY_TESTS = CLASSES.map(c => LIKE[c]), BLUE_TESTS = CLASSES.map(c => ON_BLUE[c]), FIVE = CLASSES.indexOf('five');
 
   // Points of a ball's disc, and of the ring just around it. The ring leaves out the
   // underside, where every ball has its shadow.
@@ -366,6 +382,9 @@
   for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) if (Math.hypot(a, b) <= 4.1) DISC.push([a * 0.22, b * 0.22]);
   for (let i = 0; i < 30; i++) { const a = Math.PI * (0.92 + 1.16 * i / 29 + (i % 2 ? 0.0 : 0)); RING.push([1.24 * Math.cos(a), 1.24 * Math.sin(a)]); }
 
+  // Two balls of these may be there: the 3 and the pink 4, the 7 and the orange 5.
+  const TWICE = name => name === 'rosy' || name === 'seven' ? 2 : 1;
+  const NONE = new Float64Array(N);
   const FRONT = []; for (let i = 0; i < 12; i++) { const a = Math.PI * (0.12 + 0.76 * i / 11); FRONT.push([1.9 * Math.cos(a), 1.9 * Math.sin(a)]); }
 
   // The outer edge, but not underneath, where every ball is in shade.
@@ -396,21 +415,22 @@
       if (x < R - 14 || x > W - R + 14 || y < R - 18 || y > L - R + 18) continue;
       spots.push({ u, v, x, y, r: cam.ballRadius(x, y) });
     }
-    return kept = { cam, width, height, x0, y0, w, h, zone, bx, by, spots, maps: CLASSES.map(() => new Float32Array(w * h)), sums: CLASSES.map(() => new Float32Array((w + 1) * (h + 1))), plain: new Uint8Array(w * h), glare: new Uint8Array(w * h), gold: new Float32Array(w * h), skip: new Uint8Array(w * h) };
+    return kept = { cam, width, height, x0, y0, w, h, zone, bx, by, spots, maps: CLASSES.map(() => new Float32Array(w * h)), sums: CLASSES.map(() => new Float32Array((w + 1) * (h + 1))), plain: new Uint8Array(w * h), glare: new Uint8Array(w * h), gold: new Float32Array(w * h), navy: new Float32Array(w * h), pale: new Float32Array(w * h), skip: new Uint8Array(w * h) };
   }
 
   // Is a player over the table? Anything that is not cloth, comes in over a cushion and is too
   // large or too thick for a few balls. A cue by itself is too thin. Gives how large the largest
   // is, in balls, and whether a place lies on a hand or arm.
   const BODY = 11, HAND = 2.5;
-  function reaching({ w, h, zone, bx, by, plain, skip }, r) {
+  function reaching({ w, h, zone, bx, by, plain, skip, navy }, r) {
     const c = Math.max(2, Math.round(r / 3)), gw = Math.floor(w / c), gh = Math.floor(h / c), IN = 22;
     const cell = new Uint8Array(gw * gh);      // 0 off the bed, 1 cloth, 2 something else
     for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
       const m = (y * c + (c >> 1)) * w + x * c + (c >> 1);
       if (zone[m] !== 1 || Math.abs(bx[m]) > 0.5 - IN / W || Math.abs(by[m]) > 0.5 - IN / L) continue;
       let n = 0, other = 0;
-      for (let j = 0; j < c; j++) for (let i = 0; i < c; i++) { const k = (y * c + j) * w + x * c + i; if (!skip[k]) { n++; other += !plain[k]; } }
+      const side = Math.abs(bx[m]) > 0.5 - 90 / W;      // where a blue cushion in shade may show
+      for (let j = 0; j < c; j++) for (let i = 0; i < c; i++) { const k = (y * c + j) * w + x * c + i; if (!skip[k]) { n++; other += !plain[k] && !(side && navy[k] > 0.5); } }
       cell[y * gw + x] = n && other > 0.6 * n ? 2 : 1;
     }
     // How deep inside such an area each cell is. Off the bed it may go on.
@@ -449,8 +469,9 @@
     if (!view) return { balls: [], error: 'The table is too small in this image.' };
     const cloth = fitCloth(img, cam);
     if (!cloth) return { balls: [], error: 'Could not find even cloth inside the corners.' };
-    const { x0, y0, w, h, zone, bx, by, maps, plain, glare, skip, gold } = view, wb = balance(cloth.base), bright = cloth.base[0] + cloth.base[1] + cloth.base[2] > 530 ? 1.08 : 1.13, [cr, cg, cb] = cloth.coef;
-    for (const m of [...maps, plain, glare, gold]) m.fill(0);
+    const { x0, y0, w, h, zone, bx, by, maps, plain, glare, skip, gold, navy, pale } = view, wb = balance(cloth.base), bright = cloth.base[0] + cloth.base[1] + cloth.base[2] > 530 ? 1.08 : 1.13, [cr, cg, cb] = cloth.coef;
+    const [tr, tg, tb] = cloth.base, blue = tb > tr * 1.8 && tb > 1.08 * tg && tg > 1.25 * tr, TESTS = blue ? BLUE_TESTS : GREY_TESTS;
+    for (const m of [...maps, plain, glare, gold, navy, pale]) m.fill(0);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, k = 4 * ((y + y0) * width + x + x0);
       skip[i] = zone[i] ? 0 : 1;
@@ -465,7 +486,9 @@
       const r = r0 * wb[0], g = g0 * wb[1], bl = b0 * wb[2], max = Math.max(r, g, bl), v = max / Math.max(a * wb[0], b * wb[1], c * wb[2]);
       const span = max - Math.min(r, g, bl), s = max ? span / max : 0;
       const h1 = !span ? 0 : max === r ? (60 * (g - bl) / span + 360) % 360 : max === g ? 60 * (bl - r) / span + 120 : 60 * (r - g) / span + 240, h2 = h1 > 325 ? h1 - 360 : h1, hue = h2;
-      gold[i] = GOLD(hue, s, v);
+      if (blue && zone[i] === 2 && v < 0.8 && s > 0.6 && hue > 194 && hue < 240) { skip[i] = navy[i] = 1; continue; }     // a blue cushion in shade looks like the 2
+      gold[i] = blue ? Math.max(GOLD(hue, s, v) * ramp(s, 0.46, 0.56), near(hue, 26, 62, 3) * ramp(s, 0.5, 0.6) * ramp(v, 0.65, 0.8)) : GOLD(hue, s, v);
+      navy[i] = NAVY(hue, s, v); pale[i] = PALE(hue, s, v);
       if (s < 0.3 && v > 1.12) glare[i] = 1;
       for (let c2 = 0; c2 < N; c2++) { const q = TESTS[c2](c2 === FIVE && hue < 0 ? hue + 360 : hue, s, v); if (q) maps[c2][i] = q; }
     }
@@ -483,17 +506,24 @@
     function shares(u, v, r, whole) {
       const inside = new Float64Array(N), around = new Float64Array(N);
       const far = v < farEdge + 0.8 * r;     // against the far cushion
-      let n = 0, m = 0, bed = 0, cloth1 = 0, cloth2 = 0, shiny = 0, golden = 0, edge = 0, on = null, rim = 0, rims = 0, t = -1;
+      let n = 0, m = 0, beyond = 0, bed = 0, cloth1 = 0, cloth2 = 0, shiny = 0, golden = 0, dark = 0, ends = 0, edge = 0, on = null, rim = 0, rims = 0, t = -1;
       for (const [a, b] of DISC) {
         const x = Math.floor(u + a * r), y = Math.floor(v + b * r), i = y * w + x; t++;
         if (x < 0 || y < 0 || x >= w || y >= h || skip[i] === 1 || (skip[i] && !whole)) continue;
         if (RIM[t]) { rims++; rim += maps[EIGHT][i]; }
-        n++; bed += zone[i] === 1; cloth1 += plain[i]; shiny += glare[i]; golden += gold[i]; for (let c = 0; c < N; c++) inside[c] += maps[c][i];
+        n++; bed += zone[i] === 1; cloth1 += plain[i]; shiny += glare[i]; golden += gold[i]; dark += navy[i]; ends += pale[i]; for (let c = 0; c < N; c++) inside[c] += maps[c][i];
       }
       for (const [a, b] of RING) {
         const x = Math.floor(u + a * r), y = Math.floor(v + b * r), i = y * w + x;
-        if (x < 0 || y < 0 || x >= w || y >= h || skip[i]) continue;
+        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        if (skip[i] !== 2) beyond += navy[i];
+        if (skip[i]) continue;
         if (zone[i] === 2 && !plain[i] && !maps.some(z => z[i] > 0.3)) continue;   // a cushion
+        // A sharpened picture has a pale edge around every ball, right here: then look just past it.
+        if (blue && !plain[i] && !maps.some((z, c) => c !== WHITE && z[i] > 0.5)) {
+          const j = Math.floor(v + b * 1.2 * r) * w + Math.floor(u + a * 1.2 * r);
+          if (plain[j] && !skip[j]) { m++; cloth2++; continue; }
+        }
         if (far && zone[i] === 2) { if (!on) on = new Float64Array(N); for (let c = 0; c < N; c++) on[c] += maps[c][i]; edge++; continue; }
         m++; cloth2 += plain[i]; for (let c = 0; c < N; c++) around[c] += maps[c][i];
       }
@@ -505,7 +535,7 @@
         m++; cloth2 += plain[i];
       }
       for (let c = 0; c < N; c++) { inside[c] /= n || 1; around[c] /= m || 1; if (edge > 4) around[c] = Math.max(around[c], on[c] / edge); }
-      return { inside, around, seen: n / DISC.length, bed: bed / DISC.length, open: m ? cloth2 / m : 1, wide: cloth2 / (far ? Math.max(m, 10) : RING.length), plain: n ? cloth1 / n : 1, shiny: n ? shiny / n : 0, gold: n ? golden / n : 0, rim: rims ? rim / rims : 0 };
+      return { inside, around, seen: n / DISC.length, bed: bed / DISC.length, open: m ? cloth2 / m : 1, wide: cloth2 / (far ? Math.max(m, 10) : RING.length), plain: n ? cloth1 / n : 1, shiny: n ? shiny / n : 0, gold: n ? golden / n : 0, navy: n ? dark / n : 0, pale: n ? ends / n : 0, beyond: beyond / RING.length, rim: rims ? rim / rims : 0 };
     }
     // How well a disc is one certain ball, 0..1.
     function suits(q, name) {
@@ -517,9 +547,14 @@
         // The 1 has black too, but only in its number, and a little shade underneath.
         return Math.max(dark * mix(gold, 1) * Math.max(ramp(q.rim, 0.03, 0.1), ramp(body, 0.12, 0.22)), light * mix(gold, pale - 0.12)) - 0.6 * Math.max(b[EIGHT], b[ONE], pale > body ? b[WHITE] : 0);
       }
+      // The 2 is as blue but has no more white than its number, and the cue ball has no blue.
+      if (name === 'ten') return Math.min(1, 1.15 * (q.navy + q.pale)) * ramp(q.navy, 0.08, 0.17) * ramp(q.pale, 0.14, 0.21) - 0.6 * Math.max(b[I('two')], b[WHITE]) - 2 * Math.max(0, q.gold - 0.04) - 2 * Math.max(0, a[EIGHT] - 0.35) - 1.5 * Math.max(0, a[FIVE] - 0.1) - (0.4 + 1.6 * ramp(q.pale, 0.36, 0.26)) * Math.max(0, (q.beyond || 0) - 0.05);
       const c = I(name), own = a[c] + (c === WHITE ? 0 : Math.min(0.22, 0.8 * Math.max(q.shiny, a[WHITE]))) + (c === WHITE || c === EIGHT ? 0 : 0.35 * Math.min(0.3, a[EIGHT]));
       let s = Math.min(1, own) - 0.7 * b[c];
+      if (blue && name === 'eight') s += ramp(a[EIGHT], 0.35, 0.45) * Math.min(0.2, 0.5 * q.navy);     // blue cloth mirrored in its edge
       if (name === 'one') s -= 4 * Math.max(0, q.rim - 0.03) + 2.5 * Math.max(0, a[EIGHT] - 0.06) + 1.5 * Math.max(0, a[WHITE] - 0.25);
+      if (name === 'white') s -= 1.5 * Math.max(0, q.navy - 0.1) + (blue ? 2.5 * Math.max(0, q.gold - 0.06) : 0);
+      if (name === 'two') s -= 1.5 * Math.max(0, q.pale - 0.15);
       if (name === 'eight') s -= 2 * Math.max(0, q.gold - 0.05) + 0.6 * b[c];     // a sleeve or glove goes on beside it
       return s;
     }
@@ -536,13 +571,16 @@
     // What a disc shows is the same whichever ball is looked for there.
     const looked = new Map(), look = (p, i) => { let q = looked.get(i); if (!q) looked.set(i, q = shares(p.u, p.v, p.r)); return q; };
     const found = [];
+    // A cue joins a ball to the player who holds it, but there is still cloth all around the ball.
+    const apart = b => { if (b.v < farEdge + 1.5 * b.r) return false; const q = shares(b.u, b.v, b.r).open; return q > 0.85 || (q > 0.6 && round(b.u, b.v, b.r) > 0.72); };
+    let halo = 0; const past = r => halo && Math.min(0.35, halo / r);      // how much further out the cloth starts around a ball, in its radius
     // Something round on open cloth can only be a ball, so its colour may fit less well.
     const MIN = 0.5, LEAST = 0.34, least = f => f.round > 0.82 && f.open > 0.8 ? LEAST : MIN;
     for (const name of KINDS) {
-      const parts = name === 'nine' ? [ONE, EIGHT, WHITE] : [I(name)], peaks = [];
+      const parts = name === 'nine' ? [ONE, EIGHT, WHITE] : name === 'ten' ? [I('two'), EIGHT, WHITE] : [I(name)], peaks = [];
       for (let i = 0; i < view.spots.length; i++) {
         const p = view.spots[i];
-        const need = name === 'nine' ? 1.6 : 1.5;
+        const need = name === 'nine' ? 1.6 : name === 'ten' ? 0.8 : 1.5;
         let inBox = 0; for (const c of parts) inBox += box(sums[c], p.u, p.v, 0.8 * p.r);
         if (inBox < need * 0.45 * p.r * p.r) continue;
         const s = suits(look(p, i), name);
@@ -550,18 +588,33 @@
       }
       peaks.sort((a, b) => b.s - a.s);
       const tops = [];
-      for (const p of peaks) if (tops.length < 7 && tops.every(t => Math.hypot(t.u - p.u, t.v - p.v) > 0.9 * p.r)) tops.push(p);
-      for (const t of tops) { const b = settle(t, name); if (b.s > LEAST && !over.onHand(b.u, b.v, b.r)) found.push({ ...b, name }); }
+      for (const p of peaks) if (tops.length < 14 && (p.v >= farEdge || tops.filter(t => t.v < farEdge).length < 7) && tops.every(t => Math.hypot(t.u - p.u, t.v - p.v) > 0.9 * p.r)) tops.push(p);
+      for (const t of tops) { const b = settle(t, name); if (b.s > LEAST && !found.some(f => f.name === name && Math.hypot(f.u - b.u, f.v - b.v) < 0.05 * b.r) && !(over.onHand(b.u, b.v, b.r) && !apart(b))) found.push({ ...b, name }); }
     }
     // Every ball exists once and no two are in one place, so the clearest ones choose first.
     // Clothes and shadows have the colour of a ball at times, but not its round outline.
-    for (const f of found) { centre(f); f.open = shares(f.u, f.v, f.r).open; f.rank = f.s + 0.8 * f.round; }
+    // In a sharpened picture a pale edge comes first.
+    if (blue) {
+      const clear = (f, k) => { let n = 0; for (const [a, b] of RING) { const i = Math.floor(f.v + b / 1.24 * k * f.r) * w + Math.floor(f.u + a / 1.24 * k * f.r); n += plain[i] || 0; } return n / RING.length; };
+      const all = found.filter(f => f.s > 0.55 && clear(f, 1.45) > 0.85).map(f => clear(f, 1.14)).sort((a, b) => a - b);
+      if (all.length > 2) memory.edge = memory.edge === undefined ? all[all.length >> 1] : memory.edge + 0.2 * (all[all.length >> 1] - memory.edge);
+      if (memory.edge < 0.5) halo = 2.4;
+    }
+    for (const f of found) { centre(f); f.open = shares(f.u, f.v, f.r).open; f.rank = f.s + 0.8 * f.round - (blue && f.name === 'two' && mouth(f) ? 0.2 : 0); }
     found.sort((a, b) => b.rank - a.rank);
     const balls = [], taken = [];
+    // On blue cloth a white ball and its shadow look like the 10, and the 10 and its shadow like
+    // the 2 below it. With a real ball in front, the one behind would not fit that well.
+    const whole = (q, n) => { const s = suits(q, n); return s > 0.55 && (n !== 'white' || q.navy < (s > 0.7 ? 0.07 : 0.03)); };      // and not the white end of a 10
+    const shaded = (f, list) => (f.name === 'ten' || f.name === 'two') && list.some(b => {
+      const n = b.name || b.colour;
+      return (n === 'white' || n === 'nine' || (n === 'ten' && f.name === 'two')) && b.v < f.v && Math.hypot(b.u - f.u, b.v - f.v) < (n === 'ten' ? 1.1 : 1.4) * f.r && whole(shares(b.u, b.v, b.r, true), n);
+    });
+    for (const f of found.filter(f => f.name === 'ten' && shaded(f, found.filter(b => b.name !== 'ten' && b.s > 0.55 && b.round > Math.max(0.75, f.round - 0.04))))) found.splice(found.indexOf(f), 1);
     // A ball lies on open cloth, or against other balls; what only looks like one is mostly part
     // of a player. So those in the open come first, then the ones that touch them.
     for (const touching of [false, true, true]) for (let f of found) {
-      if (balls.filter(b => b.colour === f.name).length > (f.name === 'rosy' ? 1 : 0) || balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 1.75 * R)) continue;
+      if (balls.filter(b => b.colour === f.name).length >= TWICE(f.name) || balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 1.75 * R)) continue;
       // Another ball right next to it pulled it over, so look for the middle again without that one.
       if (balls.some(b => Math.hypot(b.u - f.u, b.v - f.v) < 2.3 * f.r)) {
         f = { ...f }; centre(f);
@@ -569,9 +622,10 @@
       }
       // What is left of it without the balls already found.
       const q = shares(f.u, f.v, f.r);
+      if (shaded(f, balls) || (f.name === 'ten' && f.round < 0.62)) continue;
       // The 8 can hardly be told from the shaded cushion behind it: only its lower part shows.
-      const low = f.name === 'eight' && f.v < farEdge && f.s > 0.8 && q.wide > 0.7 && !mouth(f);
-      if (q.seen < (low ? 0.24 : f.y < 70 ? 0.36 : 0.45) || ((f.name === 'eight' || f.name === 'white') && mouth(f) && q.bed < 0.55) || (f.name === 'eight' && q.wide < 0.4) || suits(q, f.name) < least(f) || q.open < (touching && balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 2.5 * R) ? 0.25 : 0.5)) continue;
+      const low = (f.name === 'eight' || (blue && f.name === 'two')) && f.v < farEdge && f.s > 0.8 && q.wide > 0.7 && !mouth(f);
+      if (q.seen < (low ? 0.24 : f.y < 70 ? 0.36 : 0.45) || ((f.name === 'eight' || f.name === 'white' || (blue && f.name === 'two')) && mouth(f) && q.bed < 0.55) || (f.name === 'eight' && q.wide < 0.4) || suits(q, f.name) < least(f) || q.open < (touching && balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 2.5 * R) ? 0.25 : 0.5)) continue;
       // In front of another ball it would hide that one, and not the other way round: else it
       // is the shadow of that ball.
       if (balls.some(b => b.v < f.v && Math.hypot(b.u - f.u, b.v - f.v) < 1.5 * f.r) && suits(shares(f.u, f.v, f.r, true), f.name) < MIN + 0.1) continue;
@@ -579,12 +633,188 @@
       const beside = balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 2.6 * R || Math.hypot(b.u - f.u, b.v - f.v) < 2.3 * f.r);
       if (!beside && !low && q.seen > 0.8 && f.round < 0.7) continue;
       const b = outlined(f);
-      balls.push({ colour: f.name, ...held(b), u: b.u, v: b.v, r: f.r, score: f.s, round: f.round, part: q.seen < 0.6, strong: f.name === 'rosy' ? strength(b.u, b.v, f.r) : 0, seen: q.seen });
+      balls.push({ colour: f.name, ...held(b), u: b.u, v: b.v, r: f.r, score: f.s, round: f.round, part: q.seen < 0.6, strong: f.name === 'rosy' ? strength(b.u, b.v, f.r) : f.name === 'seven' ? light(b.u, b.v, f.r) : 0, seen: q.seen });
       taken.push(b);
       for (let y = Math.max(0, Math.floor(b.v - f.r)); y < Math.min(h, b.v + f.r); y++) for (let x = Math.max(0, Math.floor(b.u - f.r)); x < Math.min(w, b.u + f.r); x++) if (Math.hypot(x + 0.5 - b.u, y + 0.5 - b.v) < f.r) skip[y * w + x] = 2;
     }
     for (let i = 0; i < w * h; i++) if (skip[i] === 2) skip[i] = 0;
+    yellows();
+    together();
+    for (const b of balls.filter(b => shaded({ name: b.colour, u: b.u, v: b.v, r: b.r }, balls))) balls.splice(balls.indexOf(b), 1);
+    // The 10 seen from one end is all white. In a match where its stripe was seen before, that is
+    // the only white ball left next to the cue ball and the 9.
+    if (balls.some(b => b.colour === 'ten')) memory.ten = Math.min(6, (memory.ten || 0) + 1);
+    else if (memory.ten > 2 && balls.some(b => b.colour === 'white') && balls.some(b => b.colour === 'nine')) {
+      const f = found.find(f => f.name === 'white' && f.round > 0.88 && f.open > 0.9 && f.s > 0.42 && !mouth(f) && !balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 2.5 * R));
+      if (f) { const b = outlined(f); balls.push({ colour: 'ten', ...held(b), u: b.u, v: b.v, r: f.r, score: f.s, round: f.round, part: false, strong: 0, seen: 1 }); }
+    }
+    nameSet();
     nameRosy(balls.filter(b => b.colour === 'rosy'));
+    exact();
+
+    // The 1 may look like the 9 with its number and the shade below. When there are two yellow
+    // balls, the one that suits the 1 better is the 1.
+    function yellows() {
+      const has = name => balls.some(b => b.colour === name);
+      if (has('one') && has('nine')) return;
+      const places = [];
+      for (const f of found) {
+        if ((f.name !== 'one' && f.name !== 'nine') || f.s < 0.55 || f.round < 0.78 || places.some(p => Math.hypot(p.u - f.u, p.v - f.v) < 1.2 * f.r)) continue;
+        if (balls.some(b => b.colour !== 'one' && b.colour !== 'nine' && Math.hypot(b.x - f.x, b.y - f.y) < 1.75 * R)) continue;
+        const q = shares(f.u, f.v, f.r);
+        if (q.open < 0.5 || q.seen < (f.y > L - 90 ? 0.4 : 0.6) || q.gold < 0.2) continue;
+        places.push({ ...f, one: suits(q, 'one') - suits(q, 'nine'), seen: q.seen });
+      }
+      if (places.length < 2) return;
+      const two = places.slice(0, 2).sort((a, b) => b.one - a.one);
+      if (two[0].one - two[1].one < 0.1) return;
+      for (const b of balls.filter(b => b.colour === 'one' || b.colour === 'nine')) balls.splice(balls.indexOf(b), 1);
+      two.forEach((f, i) => { const b = outlined(f); balls.push({ colour: i ? 'nine' : 'one', ...held(b), u: b.u, v: b.v, r: f.r, score: f.s, round: f.round, part: false, strong: 0, seen: f.seen }); });
+    }
+
+    // Balls that touch or overlap in the picture are judged together, as one that is chosen
+    // first may have been pulled over by its neighbour or hold a part of it. What counts is how
+    // well all of them explain what is seen, where the nearer ball hides the one behind it.
+    function together() {
+      const discs = balls.map(b => ({ name: b.colour, u: b.u, v: b.v, r: b.r, x: b.x, y: b.y, old: b })), REACH = 2.5;
+      const near = (a, b, k = REACH) => a !== b && Math.hypot(a.u - b.u, a.v - b.v) < k * Math.max(a.r, b.r);
+      const some = found.filter(f => (!mouth(f) || f.name !== 'eight') && (f.name !== 'ten' || f.round > 0.62)).map(f => ({ name: f.name, u: f.u, v: f.v, r: f.r, x: f.x, y: f.y }));
+      if (!discs.length) return;
+      // What can be seen of one ball behind the ones in front.
+      const sample = (d, all) => {
+        const front = all.filter(o => near(o, d, 2.3) && o.v > d.v), others = all.filter(o => near(o, d, 2.6)), inside = new Float64Array(N);
+        const hidden = (x, y, list, k) => list.some(o => (x - o.u) ** 2 + (y - o.v) ** 2 < (k * o.r) ** 2);
+        let n = 0, m = 0, cloth1 = 0, shiny = 0, golden = 0, dark = 0, ends = 0, rim = 0, rims = 0, free = 0, open = 0, beyond = 0, t = -1;
+        for (const [a, b] of DISC) {
+          const x = d.u + a * d.r, y = d.v + b * d.r, p = Math.floor(x), q = Math.floor(y), i = q * w + p; t++;
+          if (p < 0 || q < 0 || p >= w || q >= h) continue;
+          m++; if (skip[i] || hidden(x, y, front, 1)) continue;
+          n++; cloth1 += plain[i]; shiny += glare[i]; golden += gold[i]; dark += navy[i]; ends += pale[i]; if (RIM[t]) { rims++; rim += maps[EIGHT][i]; }
+          for (let c = 0; c < N; c++) inside[c] += maps[c][i];
+        }
+        if (n < 0.28 * DISC.length) return null;
+        for (const [a, b] of RING) {
+          const x = d.u + a * d.r * (0.95 + past(d.r)), y = d.v + b * d.r * (0.95 + past(d.r)), p = Math.floor(x), q = Math.floor(y), i = q * w + p;
+          if (p < 0 || q < 0 || p >= w || q >= h || hidden(x, y, others, 1.1)) continue;
+          beyond += navy[Math.floor(d.v + b * d.r * 0.95) * w + Math.floor(d.u + a * d.r * 0.95)];      // right beside it, or a cushion further out counts too
+          if (skip[i] || zone[i] === 2) continue;
+          free++; open += plain[i];
+        }
+        for (let c = 0; c < N; c++) inside[c] /= n;
+        return { inside, around: NONE, plain: cloth1 / n, shiny: shiny / n, gold: golden / n, navy: dark / n, pale: ends / n, beyond: beyond / RING.length, rim: rims ? rim / rims : 0, part: n / DISC.length, edge: (open - 0.7 * free) / RING.length };
+      };
+      // How well it fits, more for a ball of which more can be seen.
+      const value = (q, name) => q ? q.part * (Math.min(1, suits(q, name)) - 0.45 - 2 * q.plain) + 0.5 * q.edge : 0;
+      const worth = (d, all) => value(sample(d, all), d.name);
+      // Whether a ball ends where it should on the left and right, wherever that can be seen.
+      // One ball with its shadow is no two balls: the second one would be too wide for the shadow.
+      const sides = (d, all) => {
+        let sum = 0, n = 0;
+        for (let i = 0; i < 16; i++) {
+          const a = Math.PI * (i < 8 ? -0.05 + 0.33 * i / 7 : 0.72 + 0.33 * (i - 8) / 7), c = Math.cos(a), e = Math.sin(a);
+          for (const [f, want] of [[0.78, 0], [0.9, 0], [1.18 + past(d.r), 1]]) {
+            const x = d.u + c * f * d.r, y = d.v + e * f * d.r, p = Math.floor(x), q = Math.floor(y), k = q * w + p;
+            if (p < 0 || q < 0 || p >= w || q >= h || skip[k] || zone[k] !== 1 || all.some(o => o !== d && (x - o.u) ** 2 + (y - o.v) ** 2 < 1.21 * o.r * o.r)) continue;
+            if (want && !plain[k] && maps.some((m, c) => c !== EIGHT && m[k] > 0.4)) continue;     // yet another ball
+            n++; sum += plain[k] === want ? 1 : 0;
+          }
+        }
+        return n > 7 ? sum / n : 1;
+      };
+      // Something of a colour that no ball explains counts against it. Dark may be a shadow.
+      const left = (list, all) => {
+        let sum = 0;
+        const u0 = Math.min(...list.map(d => d.u - 1.3 * d.r)), u1 = Math.max(...list.map(d => d.u + 1.3 * d.r)), v0 = Math.min(...list.map(d => d.v - 1.3 * d.r)), v1 = Math.max(...list.map(d => d.v + 1.3 * d.r)), r = list[0].r, step = Math.max(1, r / 4);
+        for (let y = Math.max(0, v0); y < Math.min(h, v1); y += step) for (let x = Math.max(0, u0); x < Math.min(w, u1); x += step) {
+          const i = Math.floor(y) * w + Math.floor(x); if (plain[i] || skip[i] || zone[i] !== 1) continue;
+          let k = 0; for (; k < all.length; k++) { const o = all[k], a = x - o.u, b = y - o.v; if (a * a + b * b < 1.15 * o.r * o.r) break; }
+          if (k < all.length) continue;
+          let top = 0; for (let c = 0; c < N; c++) if (c !== EIGHT && maps[c][i] > top) top = maps[c][i];
+          sum += Math.max(0.6 * top, 0.12 * maps[EIGHT][i]);
+        }
+        return sum * step * step / (Math.PI * r * r);
+      };
+      const clash = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < 1.8 * R;
+      const legal = all => all.every((a, i) => all.every((b, j) => j <= i || !clash(a, b))) && all.every(a => all.filter(b => b.name === a.name).length <= TWICE(a.name));
+      const total = (all, area) => all.reduce((s, d) => s + worth(d, all), 0) - left(area, all);
+      const moved = (d, du, dv) => { const u = d.u + du, v = d.v + dv, [x, y] = cam.unproject(u + x0, v + y0, R); return { ...d, u, v, x, y }; };
+      // Shifts each ball of a group for as long as that makes the group fit better.
+      const shift = (all, group, area) => {
+        let best = total(all, area);
+        for (const step of [0.3, 0.12, 0.05]) for (let go = 0; go < 4; go++) {
+          let any = false;
+          for (let g = 0; g < group.length; g++) for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+            const d = group[g], e = moved(d, a * step * d.r, b * step * d.r); if (!lies(e.u, e.v)) continue;
+            const next = all.map(o => o === d ? e : o); if (!legal(next)) continue;
+            const s = total(next, area); if (s > best + 1e-4) { best = s; all = next; group[g] = e; any = true; }
+          }
+          if (!any) break;
+        }
+        return { all, s: best };
+      };
+      // Next to a ball another one of the same colour, or one it hides in part, may have been
+      // passed over so far. So look again wherever something is left beside the balls.
+      {
+        const rest = (u, v, r) => { let n = 0; for (let k = 0; k < DISC.length; k += 3) { const x = u + DISC[k][0] * r, y = v + DISC[k][1] * r, i = Math.floor(y) * w + Math.floor(x); if (x >= 0 && y >= 0 && x < w && y < h && !plain[i] && !skip[i] && !discs.some(o => (x - o.u) ** 2 + (y - o.v) ** 2 < 1.1 * o.r * o.r)) n++; } return n / (DISC.length / 3); };
+        const more = [];
+        for (const p of view.spots) {
+          if (!discs.some(d => near(p, d)) || rest(p.u, p.v, p.r) < 0.25 || over.onHand(p.u, p.v, p.r) || mouth(p)) continue;
+          if (discs.some(d => Math.hypot(d.x - p.x, d.y - p.y) < 1.2 * R)) continue;
+          const q = sample(p, discs);
+          if (q) for (const name of KINDS) { const s = value(q, name); if (s > 0.1 && (name !== 'ten' || round(p.u, p.v, p.r) > 0.62)) more.push({ name, u: p.u, v: p.v, r: p.r, x: p.x, y: p.y, s }); }
+        }
+        more.sort((a, b) => b.s - a.s);
+        const kept = [];
+        for (const m of more) if (kept.length < 24 && !kept.some(o => o.name === m.name && near(o, m, 0.8))) kept.push(m);
+        some.push(...kept);
+      }
+      let list = discs;
+      // What was worked out for a group holds until that group changes.
+      const known = new Map();
+      for (let go = 0; go < 9; go++) {
+        let better = null;
+        for (const f of some) {
+          if (!list.some(d => near(f, d)) || list.some(d => d.name === f.name && Math.hypot(d.u - f.u, d.v - f.v) < 0.35 * d.r)) continue;
+          if (shaded(f, list)) continue;
+          // The balls it could take the place of, or push aside.
+          const hit = list.filter(d => clash(d, f)), same = list.filter(d => d.name === f.name).length < TWICE(f.name) ? [] : list.filter(d => d.name === f.name && !hit.includes(d));
+          // One that is clearly a ball where it is stays there.
+          if (same.length > 1 || same.some(d => worth(d, list) > 0.3)) continue;
+          const around = list.filter(d => near(d, f, 3) || same.includes(d)), area = [...around, f], others = list.filter(d => !around.includes(d));
+          const now = total(around, area), key = f.name + Math.round(f.u) + ',' + Math.round(f.v) + '|' + around.map(d => d.name + Math.round(d.u) + ',' + Math.round(d.v)).join();
+          if (known.has(key)) { const k = known.get(key); if (k && (!better || k.gain > better.gain)) better = { gain: k.gain, list: [...others, ...k.all] }; continue; }
+          let mine = null;
+          for (const gone of hit.length ? [hit, []] : [[]]) {
+            let start = [...around.filter(d => !gone.includes(d) && !same.includes(d)), f];
+            if (!gone.length && hit.length) {        // both may be there, only too close to each other as measured
+              if (hit.length > 1) continue;
+              const d = hit[0], k = (1.95 * R - Math.hypot(d.x - f.x, d.y - f.y)) / 2, a = Math.atan2(d.y - f.y, d.x - f.x);
+              const at = (o, s) => { const x = o.x + s * k * Math.cos(a), y = o.y + s * k * Math.sin(a), [u, v] = cam.project(x, y, R); return { ...o, x, y, u: u - x0, v: v - y0 }; };
+              start = start.map(o => o === d ? at(d, 1) : o === f ? at(f, -1) : o);
+            }
+            if (!legal(start)) continue;
+            const r = shift(start, start.filter(o => near(o, f) || Math.hypot(o.u - f.u, o.v - f.v) < f.r), area), gain = r.s - now;
+            if (gain > (r.all.length > around.length ? 0.2 : 0.12) && (!mine || gain > mine.gain) && r.all.every(d => { const q = sample(d, r.all); return q && q.plain < 0.2 && value(q, d.name) > 0.08 && (r.all.length <= around.length || r.all.length > 3 || sides(d, r.all) > 0.82); })) mine = { gain, all: r.all };
+          }
+          known.set(key, mine);
+          if (mine && (!better || mine.gain > better.gain)) better = { gain: mine.gain, list: [...others, ...mine.all] };
+        }
+        if (!better) break;
+        list = better.list;
+      }
+      // The 1 and the 9 may have got each other's place, as may the 9 and the 8.
+      for (const [p, q] of [['one', 'nine'], ['eight', 'nine'], ['two', 'ten']]) {
+        const a = list.find(d => d.name === p), b = list.find(d => d.name === q); if (!a || !b) continue;
+        const next = list.map(d => d === a ? { ...a, name: q, old: null } : d === b ? { ...b, name: p, old: null } : d), gain = next.reduce((s, d, i) => s + worth(d, next) - worth(list[i], list), 0);
+        if (gain > 0.1) list = next;
+      }
+      if (list === discs) return;
+      balls.splice(0, balls.length, ...list.map(d => {
+        if (d.old && d.u === d.old.u && d.v === d.old.v) return d.old;
+        const q = shares(d.u, d.v, d.r);
+        return { colour: d.name, ...held(d), u: d.u, v: d.v, r: d.r, score: suits(q, d.name), round: round(d.u, d.v, d.r), part: worth(d, list) < 0.25, strong: d.name === 'rosy' ? strength(d.u, d.v, d.r) : d.name === 'seven' ? light(d.u, d.v, d.r) : 0, seen: q.seen };
+      }));
+    }
 
     // How strong and dark the colour of a ball is, without its highlights and number.
     function strength(u, v, r) {
@@ -596,6 +826,41 @@
         all.push(1 - Math.min(g, c) / Math.max(1, p) - p / most);
       }
       return all.sort((a, b) => a - b)[all.length >> 1] || 0;
+    }
+    // How bright a ball is next to the cloth, without its highlights and number.
+    function light(u, v, r) {
+      const all = [], most = Math.max(...cloth.base);
+      for (const [a, b] of DISC) {
+        const x = Math.floor(u + a * r * 0.8), y = Math.floor(v + b * r * 0.8), i = y * w + x;
+        if (x < 0 || y < 0 || x >= w || y >= h || skip[i] || maps[I('seven')][i] < 0.3) continue;
+        const k = 4 * ((y + y0) * width + x + x0); all.push(Math.max(data[k], data[k + 1], data[k + 2]) / most);
+      }
+      return all.sort((a, b) => a - b)[all.length >> 1] || 0;
+    }
+    // Three sets of balls are in use. In the usual one the 4 is purple and the 5 orange, in the one
+    // made for television the 4 is pink and the 5 purple, and in the third they are pink and
+    // orange. The orange ball tells the second one apart, and a purple or pink ball the others.
+    function nameSet() {
+      const drop = b => balls.splice(balls.indexOf(b), 1), two = balls.filter(b => b.colour === 'seven').sort((a, b) => b.strong - a.strong);
+      let orange = null;
+      if (two.length === 2) {
+        if (two[0].strong - two[1].strong > 0.2 && two[0].strong > 0.7 && (blue || two.every(b => b.round > 0.85))) orange = two[0];
+        else drop(two[0].score > two[1].score ? two[1] : two[0]);
+      } else if (two.length && two[0].strong > 0.8 && (blue || memory.usual > 2)) orange = two[0];
+      const pink = balls.filter(b => b.colour === 'rosy').length === 2;
+      memory.usual = Math.max(-6, Math.min(6, (memory.usual || 0) + (orange ? 1 : 0) - (pink && !orange ? 1 : 0)));
+      if (orange) orange.colour = 'five';
+      if (!(memory.usual > 0)) return;
+      const purple = balls.filter(b => b.colour === 'five' && b !== orange);
+      if (purple.length || pink) memory.pink = Math.max(-6, Math.min(6, (memory.pink || 0) + (purple.length ? -1 : 1)));
+      if (memory.pink > 0) {          // the rest is up to nameRosy, and nothing is purple
+        for (const b of purple) if (balls.filter(b => b.colour === 'rosy').length > 1) drop(b); else Object.assign(b, { colour: 'rosy', strong: -9 });
+        return;
+      }
+      for (const b of balls) if (b.colour === 'five' && b !== orange) b.colour = 'four';
+      const reds = balls.filter(b => b.colour === 'rosy').sort((a, b) => b.score - a.score);
+      if (reds[1]) drop(reds[1]);
+      if (reds[0]) reds[0].colour = 'three';
     }
     // Side by side the red one is always the stronger and darker. That also tells what the two look like
     // in this video, for when only one of them is left or in sight.
@@ -611,7 +876,7 @@
     // Moves a find to the middle of the ball when only a part of it had the colour looked for.
     function centre(f) {
       // Against the far cushion there is no cloth to tell it from.
-      if (f.v < farEdge + 0.8 * f.r) { f.round = f.name === 'eight' ? 0.6 : 0.85; return; }
+      if (f.v < farEdge + 0.8 * f.r) { f.round = f.name === 'eight' || (blue && f.name === 'two') ? 0.2 + 0.6 * below(f.u, f.v, f.r) : 0.85; return; }
       f.round = round(f.u, f.v, f.r);
       let u = f.u, v = f.v, top = f.round;
       for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const p = f.u + i * f.r / 6, q = f.v + j * f.r / 6, s = round(p, q, f.r) - 0.005 * Math.hypot(i, j); if (s > top && lies(p, q)) { top = s; u = p; v = q; } }
@@ -621,11 +886,25 @@
       if (s < LEAST) return;
       f.u = u; f.v = v; f.s = s; [f.x, f.y] = cam.unproject(u + x0, v + y0, R);
     }
+    // How far a disc against the far cushion is that of a ball and not the shade under the
+    // cushion: that goes on to both sides, while a ball has cloth beside its lower part.
+    function below(u, v, r) {
+      let sum = 0, n = 0;
+      for (let i = 0; i < 16; i++) {
+        const a = Math.PI * (i < 8 ? 0.02 + 0.32 * i / 7 : 0.66 + 0.32 * (i - 8) / 7), c = Math.cos(a), d = Math.sin(a);
+        for (const [f, want] of [[0.7, 0], [0.88, 0], [1.2, 1], [1.4, 1]]) {
+          const x = Math.floor(u + c * f * r), y = Math.floor(v + d * f * r), k = y * w + x;
+          if (x < 0 || y < 0 || x >= w || y >= h || zone[k] !== 1) continue;
+          n++; sum += plain[k] === want ? 1 : 0;
+        }
+      }
+      return n > 16 ? sum / n : 0;
+    }
     function round(u, v, r) {
-        let sum = 0, n = 0;
+        let sum = 0, n = 0; const more = past(r);
         for (let i = 0; i < 28; i++) {
           const a = Math.PI * (0.95 + 1.1 * i / 27), c = Math.cos(a), d = Math.sin(a);
-          for (const [f, want] of [[0.84, 0], [0.93, 0], [1.07, 1], [1.17, 1]]) {
+          for (const [f, want] of [[0.84, 0], [0.93, 0], [1.07 + more, 1], [1.17 + more, 1]]) {
             const x = Math.floor(u + c * f * r), y = Math.floor(v + d * f * r), k = y * w + x;
             if (x < 0 || y < 0 || x >= w || y >= h || skip[k]) continue;
             n++; sum += plain[k] === want ? 1 : 0;
@@ -641,6 +920,68 @@
       // The middle of all places that fit about equally well.
       const best = good.filter(g => g[0] > top - 0.012), u = best.reduce((a, g) => a + g[1], 0) / best.length, v = best.reduce((a, g) => a + g[2], 0) / best.length, [x, y] = cam.unproject(u + x0, v + y0, R);
       return { ...b, u, v, x, y };
+    }
+
+    // Where each ball is exactly. Along lines from its middle the colour changes most at its edge,
+    // in a blurred or sharpened picture too, and the circle through these places is the ball. Not
+    // from below, where the edge is lost in the shadow. How much larger than calculated balls look is
+    // the same for all in one video, so that is told from all of them together.
+    function exact() {
+      const RAYS = 40, o = [0, 0, 0], read = (u, v) => {
+        const x = u + x0 - 0.5, y = v + y0 - 0.5, a = Math.floor(x), b = Math.floor(y); if (a < 0 || b < 0 || a >= width - 1 || b >= height - 1) return false;
+        const p = x - a, q = y - b, i = 4 * (b * width + a), j = i + 4 * width;
+        for (let c = 0; c < 3; c++) o[c] = (data[i + c] * (1 - p) + data[i + 4 + c] * p) * (1 - q) + (data[j + c] * (1 - p) + data[j + 4 + c] * p) * q;
+        return true;
+      };
+      const cells = (u, v) => Math.floor(v) * w + Math.floor(u), inside = (u, v) => u >= 0 && v >= 0 && u < w && v < h;
+      const edges = (b, u, v) => {
+        const out = [], step = Math.max(0.25, b.r / 40), from = 0.68 * b.r, count = Math.ceil(0.72 * b.r / step) + 1, line = new Float64Array(3 * count);
+        for (let i = 0; i < RAYS; i++) {
+          const a = Math.PI * (0.9 + 1.2 * i / (RAYS - 1)), c = Math.cos(a), s = Math.sin(a);
+          // Only where there is cloth or the far cushion beyond it, and no other ball.
+          const eu = u + 1.5 * b.r * c, ev = v + 1.5 * b.r * s;
+          if (!inside(eu, ev) || !(plain[cells(eu, ev)] || (zone[cells(eu, ev)] === 2 && ev < farEdge + 2)) || !zone[cells(u + b.r * c, v + b.r * s)]) continue;
+          if (balls.some(d => d !== b && Math.hypot(d.u - u - 1.1 * b.r * c, d.v - v - 1.1 * b.r * s) < 1.25 * d.r)) continue;
+          let ok = true;
+          for (let k = 0; k < count && ok; k++) { ok = read(u + (from + k * step) * c, v + (from + k * step) * s); for (let t = 0; t < 3; t++) line[3 * k + t] = o[t]; }
+          if (!ok) continue;
+          const wide = Math.max(1, Math.round(0.6 / step)), change = k => Math.hypot(line[3 * (k + wide)] - line[3 * (k - wide)], line[3 * (k + wide) + 1] - line[3 * (k - wide) + 1], line[3 * (k + wide) + 2] - line[3 * (k - wide) + 2]);
+          let top = 0, at = -1; for (let k = wide; k < count - wide; k++) { const d = change(k); if (d > top) { top = d; at = k; } }
+          if (top < 18 || at <= wide || at >= count - wide - 1) continue;
+          const p = change(at - 1), q = change(at + 1), bend = p - 2 * top + q;
+          out.push([c, s, from + (at + (bend < 0 ? 0.5 * (p - q) / bend : 0)) * step]);
+        }
+        return out;
+      };
+      // Moves the middle, and with free the size too, until the circle goes through most edges.
+      const fit = (e, r, grow, free) => {
+        let du = 0, dv = 0, g = grow;
+        for (let go = 0; go < 8; go++) {
+          const off = e.map(([c, s, d]) => d - (du * c + dv * s + Math.sqrt(Math.max(0, (r + g) ** 2 - (du * s - dv * c) ** 2)))), size = off.map(Math.abs).sort((a, b) => a - b), soft = Math.max(0.15, 1.5 * size[size.length >> 1]), m = free ? 3 : 2;
+          const A = Array.from({ length: m }, () => new Array(m).fill(0)), B = new Array(m).fill(0);
+          e.forEach(([c, s], i) => { const k = 1 / (1 + (off[i] / soft) ** 2), t = free ? [c, s, 1] : [c, s]; for (let p = 0; p < m; p++) { B[p] += k * t[p] * off[i]; for (let q = 0; q < m; q++) A[p][q] += k * t[p] * t[q]; } });
+          const d = S.solve(A, B); if (!d || d.some(x => !isFinite(x))) return null;
+          du += d[0]; dv += d[1]; if (free) g += d[2];
+          if (Math.hypot(...d) < 0.01) break;
+        }
+        const left = e.map(([c, s, d]) => Math.abs(d - (du * c + dv * s + Math.sqrt(Math.max(0, (r + g) ** 2 - (du * s - dv * c) ** 2))))).sort((a, b) => a - b);
+        return { du, dv, g, left: left[left.length >> 1] };
+      };
+      const seen = balls.map(b => ({ b, e: edges(b, b.u, b.v) })), sizes = seen.filter(s => s.e.length > 30).map(s => [fit(s.e, s.b.r, 0, true), s.b.r]).filter(([f, r]) => f && f.left < 0.06 * r && Math.abs(f.g) < 0.3 * r).map(([f, r]) => f.g / r).sort((a, b) => a - b);
+      if (sizes.length > 2) memory.grow = memory.grow === undefined ? sizes[sizes.length >> 1] : memory.grow + 0.15 * (sizes[sizes.length >> 1] - memory.grow);
+      for (const { b, e } of seen) {
+        let u = b.u, v = b.v, rays = e, good = false;
+        for (let go = 0; go < 2; go++) {
+          if (rays.length < 12) break;
+          const f = fit(rays, b.r, (memory.grow || 0) * b.r, false);
+          if (!f || f.left > 0.1 * b.r || Math.hypot(u + f.du - b.u, v + f.dv - b.v) > 0.45 * b.r) { good = false; break; }
+          u += f.du; v += f.dv; good = true;
+          if (!go) rays = edges(b, u, v);
+        }
+        if (!good) continue;
+        const [x, y] = cam.unproject(u + x0, v + y0, R);
+        Object.assign(b, held({ x, y }), { u, v });
+      }
     }
 
     // The best place nearby, to a fraction of a pixel.
@@ -663,11 +1004,12 @@
       if (covered) { let n = 0; for (const [a, b] of DISC) if (covered[Math.floor(v + b * r) * width + Math.floor(u + a * r)]) n++; if (n > 0.4 * DISC.length) return 'covered'; }
       const q = shares(u - x0, v - y0, r);
       if (q.seen < 0.2) return 'hidden';
-      if (suits(q, colour) > (q.open > 0.8 && round(u - x0, v - y0, r) > 0.82 ? LEAST : MIN)) return 'there';
+      const kind = memory.usual > 0 ? { four: memory.pink > 0 ? 'four' : 'five', five: 'seven' }[colour] || colour : colour;
+      if (suits(q, kind) > (q.open > 0.8 && round(u - x0, v - y0, r) > 0.82 ? LEAST : MIN)) return 'there';
       if (q.plain > 0.75) return 'clear';
       return q.open > 0.6 ? 'gone' : 'hidden';
     };
-    return { balls, hue: cloth.base, full: true, changed: 0, why, streaks: () => [], cloth, over: over.size, large: over.size > BODY };
+    return { balls, usual: memory.usual > 0 && (memory.pink > 0 ? 'pink' : 'purple'), hue: cloth.base, full: true, changed: 0, why, streaks: () => [], cloth, over: over.size, large: over.size > BODY };
   }
 
   Object.assign(S, { findTable, tableFit, detect, COLOURS, NUMBERS });

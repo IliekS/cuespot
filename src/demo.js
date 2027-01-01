@@ -7,7 +7,7 @@
   const POOL = S.GAME === '9ball', GOLD = [240, 184, 20];
   const RGB = POOL ? {
     white: [240, 238, 226], one: GOLD, two: [70, 176, 208], three: [200, 28, 34], four: [236, 132, 146], five: [104, 72, 150],
-    six: [24, 132, 98], seven: [148, 82, 42], eight: [24, 24, 28], nine: [24, 24, 28],
+    six: [24, 132, 98], seven: [148, 82, 42], eight: [24, 24, 28], nine: [24, 24, 28], ten: [240, 238, 226],
   } : {
     white: [238, 234, 218], yellow: [226, 190, 28], green: [8, 92, 72], brown: [122, 66, 28],
     blue: [22, 72, 178], pink: [232, 128, 148], black: [22, 22, 26], red: [186, 18, 24],
@@ -111,8 +111,9 @@
       }
       if (!best) return null;
       const { b, d, n } = best;
-      let base = RGB[b.colour];
+      let base = b.rgb || RGB[b.colour];
       if (b.colour === 'nine') { const a = b.x + b.y; if (Math.abs(n[0] * Math.cos(a) * 0.8 + n[1] * Math.sin(a) * 0.8 + n[2] * 0.6) < 0.5) base = GOLD; }   // its stripe
+      if (b.colour === 'ten') { const a = b.x + b.y; if (Math.abs(n[0] * Math.cos(a) * 0.8 + n[1] * Math.sin(a) * 0.8 + n[2] * 0.6) < 0.5) base = [16, 52, 150]; }
       if (POOL && b.colour === 'white' && [[2, 3, 6], [3, -6, 2], [6, 2, -3]].some(a => Math.abs(n[0] * a[0] + n[1] * a[1] + n[2] * a[2]) > 7 * 0.98)) base = [200, 32, 42];   // its spots
       let diffuse = 0.3, spec = 0;
       const dn = d[0] * n[0] + d[1] * n[1] + d[2] * n[2], refl = d.map((c, i) => c - 2 * dn * n[i]);

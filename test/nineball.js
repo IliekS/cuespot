@@ -24,17 +24,17 @@ off.sort((a, b) => a - b);
 check(corners.length === 4 * frames && Math.max(...corners) < 8, `the table is found in all ${frames} frames, corners within ${Math.max(...corners).toFixed(1)} px`);
 check(ends === frames, 'the head end is recognised');
 check(found >= 0.97 * there && !wrong, `${found} of ${there} balls found with the right number, ${wrong} wrong`);
-check(off[off.length >> 1] < 15 && off[Math.floor(off.length * 0.95)] < 35, `positions: ${off[off.length >> 1].toFixed(0)} mm off in the middle, ${off[Math.floor(off.length * 0.95)].toFixed(0)} mm for the worst twentieth`);
+check(off[off.length >> 1] < 4 && off[Math.floor(off.length * 0.95)] < 12, `positions: ${off[off.length >> 1].toFixed(0)} mm off in the middle, ${off[Math.floor(off.length * 0.95)].toFixed(0)} mm for the worst twentieth`);
 
 {
   // A few looks at the same table, a potted ball, then another camera.
-  const cam = Demo.broadcastCamera(1280, 720, view), balls = Demo.scatter(Demo.random(9), 0), full = Demo.render(cam, balls, { seed: 5 }), less = Demo.render(cam, balls.filter(b => b.colour !== 'three'), { seed: 6 });
+  const cam = Demo.broadcastCamera(1280, 720, view), balls = Demo.scatter(Demo.random(12), 0), full = Demo.render(cam, balls, { seed: 5 }), less = Demo.render(cam, balls.filter(b => b.colour !== 'three'), { seed: 6 });
   const other = { width: 1280, height: 720, data: new Uint8ClampedArray(1280 * 720 * 4).map((_, i) => i % 4 === 3 ? 255 : (i * 7919) % 90) };
   const w = S.createWatcher(); let r;
   for (let i = 1; i <= 8; i++) r = w.look(full, i * 700);
-  check(r.main && r.locked && r.table.balls.length === 10, `a few looks make one steady table (${r.table && r.table.balls.length} balls, ${r.locked ? 'fixed' : 'not fixed'})`);
+  check(r.main && r.locked && r.table.balls.length === 11, `a few looks make one steady table (${r.table && r.table.balls.length} balls, ${r.locked ? 'fixed' : 'not fixed'})`);
   for (let i = 9; i <= 14; i++) r = w.look(less, i * 700);
-  check(r.table.balls.length === 9 && !r.table.balls.some(b => b.colour === 'three'), 'a potted ball goes');
+  check(r.table.balls.length === 10 && !r.table.balls.some(b => b.colour === 'three'), 'a potted ball goes');
   // A player in a dark shirt with a red and a white patch leans in over the near left, then goes.
   const at = r.table.balls.map(b => `${b.colour} ${b.x.toFixed()} ${b.y.toFixed()}`).join(), leaning = { ...less, data: less.data.slice() };
   for (let v = 330; v < 720; v++) for (let u = 330; u < 640; u++) if (Math.hypot(u - 440, (v - 640) * 0.6) < 150) { const k = 4 * (v * 1280 + u), c = Math.hypot(u - 480, v - 520) < 12 ? [200, 30, 40] : Math.hypot(u - 420, v - 480) < 12 ? [240, 240, 235] : [25, 25, 30]; for (let i = 0; i < 3; i++) leaning.data[k + i] = c[i]; }
@@ -42,18 +42,50 @@ check(off[off.length >> 1] < 15 && off[Math.floor(off.length * 0.95)] < 35, `pos
   for (let i = 15; i <= 24; i++) { r = w.look(leaning, i * 700); same = same && r.main && r.blocked && r.table.balls.map(b => `${b.colour} ${b.x.toFixed()} ${b.y.toFixed()}`).join() === at; }
   check(same, 'with a player over the table the last clear balls are kept');
   for (let i = 25; i <= 27; i++) r = w.look(less, i * 700);
-  check(!r.blocked && r.table.balls.length === 9, 'and read again once the player has gone');
+  check(!r.blocked && r.table.balls.length === 10, 'and read again once the player has gone');
   r = w.look(other, 28 * 700);
-  check(!r.main && r.table.balls.length === 9, 'another camera is ignored and the last table kept');
+  check(!r.main && r.table.balls.length === 10, 'another camera is ignored and the last table kept');
 }
 {
   // Against the far cushion, which is in shade, and then the 3 or the 4 without the other.
-  const cam = Demo.broadcastCamera(1280, 720, view), names = S.COLOURS, row = names.map((colour, i) => ({ colour, x: 110 + i * 116, y: L - R - 1 }));
+  const cam = Demo.broadcastCamera(1280, 720, view), names = S.COLOURS, row = names.map((colour, i) => ({ colour, x: 114 + i * 104, y: L - R - 1 }));
   const shade = img => { for (let v = 0; v < 720; v++) for (let u = 0; u < 1280; u++) { const [x, y] = cam.unproject(u + 0.5, v + 0.5, 0), k = 4 * (v * 1280 + u), d = img.data; if (y > L + 2 && y < L + 48 && x > 0 && x < W && Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]) < 45 && d[k] > 90 && d[k] < 190) for (let c = 0; c < 3; c++) d[k + c] *= 0.3; } return img; };
   const plain = S.calibrate(Demo.noseCorners(cam), 1280, 720), memory = {}, right = (r, all) => all.filter(t => r.balls.some(b => b.colour === t.colour && Math.hypot(b.x - t.x, b.y - t.y) < 60)).length;
   const a = S.detect(shade(Demo.render(cam, row, { seed: 3 })), plain, memory);
-  check(right(a, row) === 10 && a.balls.length === 10, `${right(a, row)} of 10 balls against the far cushion, ${a.balls.length - right(a, row)} wrong`);
-  for (const gone of ['three', 'four']) { const some = row.filter(b => b.colour !== gone), r = S.detect(shade(Demo.render(cam, some, { seed: 4 })), plain, memory); check(right(r, some) === 9 && r.balls.length === 9, `the ${gone === 'three' ? 4 : 3} keeps its number without the ${gone === 'three' ? 3 : 4}`); }
+  check(right(a, row) === 11 && a.balls.length === 11, `${right(a, row)} of 11 balls against the far cushion, ${a.balls.length - right(a, row)} wrong`);
+  for (const gone of ['three', 'four']) { const some = row.filter(b => b.colour !== gone), r = S.detect(shade(Demo.render(cam, some, { seed: 4 })), plain, memory); check(right(r, some) === 10 && r.balls.length === 10, `the ${gone === 'three' ? 4 : 3} keeps its number without the ${gone === 'three' ? 3 : 4}`); }
+}
+{
+  // The white in front of the 8 near the far cushion, and other pairs that hide each other in part.
+  const low = Demo.broadcastCamera(1280, 720, { back: 4000, up: 3000, zoom: 1.7 }), plain = S.calibrate(Demo.noseCorners(low), 1280, 720);
+  const right = (r, all) => all.filter(t => r.balls.some(b => b.colour === t.colour && Math.hypot(b.x - t.x, b.y - t.y) < 45)).length;
+  const pairs = [['eight', 560, 2420], ['white', 575, 2362], ['nine', 300, 1700], ['one', 318, 1642], ['six', 900, 1500], ['five', 950, 1470], ['three', 700, 900], ['four', 700, 842]].map(([colour, x, y]) => ({ colour, x, y }));
+  const a = S.detect(Demo.render(low, pairs, { seed: 8 }), plain, {});
+  check(right(a, pairs) === 8 && a.balls.length === 8, `${right(a, pairs)} of 8 balls that partly hide each other, ${a.balls.length - right(a, pairs)} wrong`);
+  // Light blue cloth and the usual set: a dark blue 2, a purple 4 and an orange 5.
+  const rgb = { two: [16, 52, 150], four: [118, 88, 170], five: [236, 112, 34], seven: [118, 60, 30], nine: null };
+  const blue = [['white', 640, 1300], ['one', 300, 2100], ['two', 900, 1900], ['three', 420, 1500], ['four', 1000, 1400], ['five', 250, 1100], ['six', 800, 2300], ['seven', 700, 1750], ['eight', 500, 2380], ['ten', 1050, 900]].map(([colour, x, y]) => ({ colour, x, y, ...(rgb[colour] ? { rgb: rgb[colour] } : {}) }));
+  const c = S.detect(Demo.render(low, blue, { seed: 9, cloth: [60, 165, 215] }), plain, {});
+  check(right(c, blue) === 10 && c.balls.length === 10 && c.usual === 'purple', `${right(c, blue)} of 10 balls of the usual set on light blue cloth, ${c.balls.length - right(c, blue)} wrong`);
+  // The same in a sharpened picture, where a pale edge surrounds every ball, with a 6 that mirrors the cloth.
+  const crisp = Demo.render(low, blue.map(b => b.colour === 'six' ? { ...b, rgb: [0, 98, 108] } : b), { seed: 9, cloth: [60, 165, 215] }), soft = Float32Array.from(crisp.data), F = 2;
+  for (let v = F; v < 720 - F; v++) for (let u = F; u < 1280 - F; u++) for (let c = 0; c < 3; c++) {
+    let sum = 0; for (let j = -F; j <= F; j++) for (let i = -F; i <= F; i++) sum += soft[4 * ((v + j) * 1280 + u + i) + c];
+    const k = 4 * (v * 1280 + u) + c; crisp.data[k] = soft[k] + 0.8 * (soft[k] - sum / (2 * F + 1) ** 2);
+  }
+  const g = S.detect(crisp, plain, {});
+  const near = blue.map(t => { const b = g.balls.find(b => b.colour === t.colour); return b ? Math.hypot(b.x - t.x, b.y - t.y) : 99; }).sort((p, q) => p - q);
+  check(near[5] < 2.5 && near[8] < 6, `and their positions: ${near[5].toFixed(1)} mm off in the middle`);
+  check(right(g, blue) === 10 && g.balls.length === 10, `${right(g, blue)} of 10 balls in a sharpened picture, ${g.balls.length - right(g, blue)} wrong`);
+  // The third set has an orange 5 and a pink 4.
+  const pink = blue.map(b => b.colour === 'four' ? { colour: 'four', x: b.x, y: b.y } : b), e = S.detect(Demo.render(low, pink, { seed: 10, cloth: [60, 165, 215] }), plain, {});
+  check(right(e, pink) === 10 && e.balls.length === 10 && e.usual === 'pink', `${right(e, pink)} of 10 balls of the set with a pink 4 and an orange 5, ${e.balls.length - right(e, pink)} wrong`);
+  // From one end the 10 is all white. It is known once its stripe has been seen, and not before.
+  const turned = Demo.scatter(Demo.random(9), 0), front = Demo.broadcastCamera(1280, 720, view), flat = S.calibrate(Demo.noseCorners(front), 1280, 720), pic = Demo.render(front, turned, { seed: 5 }), first = S.detect(pic, flat, {}), later = S.detect(pic, flat, { ten: 4 });
+  check(!first.balls.some(b => b.colour === 'ten') && right(later, turned) === 11 && later.balls.length === 11, `${right(later, turned)} of 11 balls with the 10 seen from its white end`);
+  // The cue ball and its shadow are not the 10, and the 2 is not the 10 either.
+  const few = blue.filter(b => ['white', 'two', 'nine'].includes(b.colour)), n = S.detect(Demo.render(low, few, { seed: 11, cloth: [60, 165, 215] }), plain, {});
+  check(right(n, few) === few.length && n.balls.length === few.length, `no 10 is seen where there is none, ${n.balls.length - right(n, few)} wrong`);
 }
 check(S.findTable({ width: 640, height: 360, data: new Uint8ClampedArray(640 * 360 * 4).fill(128) }) === null, 'a plain picture has no table');
 process.exitCode = failed ? 1 : 0;
