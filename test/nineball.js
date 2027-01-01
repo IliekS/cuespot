@@ -125,5 +125,42 @@ for (const turn of [1, -1]) {
   const got = S.detect(img, cam).balls;
   check(got.length === 3 && list.every(t => got.some(b => b.colour === t.colour && Math.hypot(b.x - t.x, b.y - t.y) < 20)), `an 8 that mirrors the cloth is found far away (${got.map(b => b.colour).join()})`);
 }
+{
+  // The cue ball against a 9 or a 10 on light blue cloth: white next to white.
+  const cam = Demo.broadcastCamera(1280, 720, { back: 4000, up: 3000, zoom: 1.7 }), plain = S.calibrate(Demo.noseCorners(cam), 1280, 720), fit = { nine: 0, ten: 0 }; let wrong = 0;
+  for (const colour of ['nine', 'ten']) for (const k of [0, 2, 3, 5, 7, 9]) {
+    const a = k * Math.PI / 6, list = [{ colour, x: 600, y: 1500 }, { colour: 'white', x: 600 + 2.02 * R * Math.cos(a), y: 1500 + 2.02 * R * Math.sin(a) }, { colour: 'six', x: 900, y: 1900 }];
+    const got = S.detect(Demo.render(cam, list, { seed: 20 + k, cloth: [60, 165, 215] }), plain, {}).balls, ok = t => got.some(b => b.colour === t.colour && Math.hypot(b.x - t.x, b.y - t.y) < 30);
+    if (list.every(ok)) fit[colour]++; wrong += got.filter(b => !list.some(t => t.colour === b.colour)).length;
+  }
+  check(fit.nine + fit.ten === 12 && !wrong, `the cue ball touching the 9 is told apart in ${fit.nine} of 6 directions, the 10 in ${fit.ten}, ${wrong} wrong`);
+}
+{
+  // The 1 with the dark ring of its number and shade below it, next to a 9 with a white stripe: only in the
+  // set made for television the stripe is black, and the purple 4 and the orange 5 tell that it is not that one.
+  const cam = Demo.broadcastCamera(1280, 720, { back: 4000, up: 3000, zoom: 1.7 }), plain = S.calibrate(Demo.noseCorners(cam), 1280, 720), cloth = [60, 165, 215];
+  const list = [['one', 820, 620], ['nine', 420, 1500, [240, 238, 226]], ['white', 640, 1900], ['four', 900, 1400, [118, 88, 170]], ['five', 300, 1000, [236, 112, 34]], ['seven', 700, 1100, [118, 60, 30]]].map(([colour, x, y, rgb]) => ({ colour, x, y, ...(rgb ? { rgb } : {}) }));
+  for (const both of [true, false]) {
+    const some = both ? list : list.filter(b => b.colour !== 'nine'), img = Demo.render(cam, some, { seed: 31, cloth }), [u, v] = cam.project(820, 620, R), r = cam.ballRadius(820, 620);
+    for (let y = Math.floor(v - r); y <= v + r; y++) for (let x = Math.floor(u - r); x <= u + r; x++) { const a = (x + 0.5 - u) / r, b = (y + 0.5 - v) / r, d = Math.hypot(a - 0.5, b - 0.25); if (Math.hypot(a, b) < 0.95 && (d < 0.4 && d > 0.2 || b > 0.62)) { const k = 4 * (y * 1280 + x); img.data[k] = 34; img.data[k + 1] = 28; img.data[k + 2] = 22; } }
+    const got = S.detect(img, plain, {}).balls, ok = some.every(t => got.some(b => b.colour === t.colour && Math.hypot(b.x - t.x, b.y - t.y) < 40));
+    check(ok && got.length === some.length, `a 1 with a dark number is no 9, ${both ? 'next to the 9' : 'nor on its own'} (${got.map(b => b.colour).join()})`);
+  }
+}
+for (const top of [false, true]) {
+  // The 10 on light blue cloth: under the shade a player lays over the top of the picture, with a cue
+  // ball that mirrors the cloth and so is white and blue as well, and with letters over the cloth.
+  const cam = top ? Demo.topCamera(1280, 720, {}) : Demo.broadcastCamera(1280, 720, { back: 4000, up: 3000, zoom: 1.7 }), list = [['white', 640, 1000], ['ten', 420, 2250], ['two', 900, 2150], ['six', 300, 1300], ['eight', 850, 600]].map(([colour, x, y]) => ({ colour, x, y, ...(colour === 'two' ? { rgb: [16, 52, 150] } : {}) }));
+  if (top) for (const b of list) if (b.colour === 'ten') b.x = 130;
+  const img = Demo.render(cam, list, { seed: 6, cloth: [60, 165, 215] }), d = img.data, paint = (x, y, c) => { for (let i = 0; i < 3; i++) d[4 * (y * 1280 + x) + i] = c[i]; };
+  const [u, v] = cam.project(640, 1000, R), r = cam.ballRadius(640, 1000);
+  for (let y = Math.floor(v - r); y <= v + r; y++) for (let x = Math.floor(u - r); x <= u + r; x++) if (Math.hypot(x + 0.5 - u, y + 0.5 - v) < 0.97 * r && y + 0.5 - v > 0.4 * r) paint(x, y, [62, 104, 140]);
+  const [a, b] = cam.project(950, 1300, 0).map(Math.round);
+  for (let n = 0; n < 5; n++) for (let y = -9; y < 9; y++) for (let x = 0; x < 11; x++) if (x < 3 || x > 7 || Math.abs(y) < 2) paint(a + n * 15 + x, b + y, [250, 250, 250]);
+  const rows = [0, W].flatMap(x => [0, L].map(y => cam.project(x, y, 0)[1])), from = Math.min(...rows), to = from + 0.3 * (Math.max(...rows) - from);
+  for (let y = 0; y < 720; y++) { const k = Math.min(1, 0.3 + 0.7 * Math.max(0, (y - from) / (to - from))); for (let x = 0; x < 1280; x++) for (let i = 0; i < 3; i++) d[4 * (y * 1280 + x) + i] *= k; }
+  const got = S.detect(img, cam).balls, hit = list.filter(t => got.some(b => b.colour === t.colour && Math.hypot(b.x - t.x, b.y - t.y) < 25));
+  check(hit.length === 5 && got.length === 5, `the 10 under a player's shade${top ? ', from above' : ''}: ${hit.length} of 5 balls right, ${got.length - hit.length} wrong (${got.map(b => b.colour).join()})`);
+}
 check(S.findTable({ width: 640, height: 360, data: new Uint8ClampedArray(640 * 360 * 4).fill(128) }) === null, 'a plain picture has no table');
 process.exitCode = failed ? 1 : 0;

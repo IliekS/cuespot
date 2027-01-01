@@ -402,6 +402,34 @@
     return { base, coef };
   }
 
+  // A player shows its title and controls over shade that gets darker towards the top and bottom
+  // of the picture, much faster than light on a table does. So how bright the cloth is next to
+  // what was worked out, for every row of the picture.
+  function shade({ data, width }, { cam, x0, y0, w, h, zone, bx, by }, { coef: [r, g, b] }) {
+    const most = cam.top ? 1 : 0.5 - 65 / L;      // from the end the far cushion has a shadow of its own
+    const rows = new Float64Array(h).fill(NaN), step = Math.max(1, Math.round(w / 110)), down = Math.max(1, Math.round(h / 220)), is = (c, p, q) => c[0] + c[1] * p + c[2] * q + c[3] * p * p + c[4] * p * q + c[5] * q * q;
+    for (let y = 0; y < h; y += down) {
+      const all = []; let n = 0;
+      for (let x = (y / down * 7) % step; x < w; x += step) {
+        const i = y * w + x; if (zone[i] !== 1 || Math.abs(by[i]) > most) continue;
+        const k = 4 * ((y + y0) * width + x + x0), a = is(r, bx[i], by[i]), c = is(g, bx[i], by[i]), d = is(b, bx[i], by[i]), sum = data[k] + data[k + 1] + data[k + 2], one = Math.max(1, a + c + d); n++;
+        const p = data[k] / sum - a / one, q = data[k + 1] / sum - c / one, t = data[k + 2] / sum - d / one;
+        if (sum > 0 && p * p + q * q + t * t < 0.0036) all.push(sum / one);
+      }
+      if (all.length > 9 && all.length > 0.5 * n) rows[y] = all.sort((a, b) => a - b)[all.length >> 1];
+    }
+    // Rows without enough cloth are like the nearest one that has it.
+    const out = new Float64Array(h).fill(1), good = []; for (let y = 0; y < h; y++) if (rows[y] === rows[y]) good.push(y);
+    if (good.length < 0.3 * h / down) return out;
+    const even = good.map((_, j) => Math.min(1.15, Math.max(0.25, [-2, -1, 0, 1, 2].map(k => rows[good[Math.min(good.length - 1, Math.max(0, j + k))]]).sort((a, b) => a - b)[2])));
+    for (let y = 0, j = 0; y < h; y++) {
+      while (j < good.length - 1 && good[j + 1] <= y) j++;
+      const next = Math.min(good.length - 1, j + 1), f = next > j ? clamp01((y - good[j]) / (good[next] - good[j])) : 0;
+      out[y] = even[j] + f * (even[next] - even[j]);
+    }
+    return out;
+  }
+
   // Tournament cloth is a cool grey. What it looks like in this picture tells how the camera
   // shifts colours: some make everything warmer. Other cloth says nothing about that.
   const GREY = [154, 173, 187];
@@ -452,7 +480,7 @@
   // The 10 is white with a dark blue stripe. Its white ends are seen in shade more than the cue ball is.
   const NAVY = (h, s, v) => near(h, 195, 225, 5) * ramp(s, 0.3, 0.42) * near(v, 0.27, 0.74, 0.07);
   const PALE = (h, s, v) => Math.max((h < 25 || h > 280 ? ramp(s, 0.24, 0.14) : ramp(s, 0.46, 0.36)) * ramp(v, 0.7, 0.82), near(h, 38, 150, 8) * ramp(s, 0.42, 0.34) * ramp(v, 0.42, 0.52));
-  const KINDS = ['white', 'one', 'two', 'rosy', 'five', 'six', 'seven', 'eight', 'nine', 'ten'], CLASSES = KINDS.slice(0, 8), N = CLASSES.length, GREY_TESTS = CLASSES.map(c => LIKE[c]), BLUE_TESTS = CLASSES.map(c => ON_BLUE[c]), TOP_TESTS = CLASSES.map(c => FROM_TOP[c]), FIVE = CLASSES.indexOf('five');
+  const KINDS = ['white', 'one', 'two', 'rosy', 'five', 'six', 'seven', 'eight', 'nine', 'ten'], CLASSES = KINDS.slice(0, 8), N = CLASSES.length, GREY_TESTS = CLASSES.map(c => LIKE[c]), BLUE_TESTS = CLASSES.map(c => ON_BLUE[c]), TOP_TESTS = CLASSES.map(c => FROM_TOP[c]), FIVE = CLASSES.indexOf('five'), TWO = CLASSES.indexOf('two');
 
   // Points of a ball's disc, and of the ring just around it. The ring leaves out the
   // underside, where every ball has its shadow.
@@ -472,6 +500,7 @@
   }
 
   // Two balls of these may be there: the 3 and the pink 4, the 7 and the orange 5.
+  const PAIR = 0.12, SIDE = 0.65, OWN = 0.12;
   const TWICE = name => name === 'rosy' || name === 'seven' ? 2 : 1;
   const NONE = new Float64Array(N);
   const FRONT = []; for (let i = 0; i < 12; i++) { const a = Math.PI * (0.12 + 0.76 * i / 11); FRONT.push([1.9 * Math.cos(a), 1.9 * Math.sin(a)]); }
@@ -480,6 +509,8 @@
   const RIM = DISC.map(([a, b]) => Math.hypot(a, b) > 0.7 && b < 0.5);
 
   const CORE = DISC.map(([a, b]) => Math.hypot(a, b) < 0.6), CORES = CORE.filter(Boolean).length;
+  // The outer part all around.
+  const OUTER = DISC.map(([a, b]) => Math.hypot(a, b) > 0.66), OUTERS = OUTER.filter(Boolean).length;
 
   // What only depends on the camera: which pixels show the bed, and where balls can be.
   let kept = null;
@@ -506,7 +537,7 @@
       if (x < R - 14 || x > W - R + 14 || y < R - 18 || y > L - R + 18) continue;
       spots.push({ u, v, x, y, r: cam.ballRadius(x, y) });
     }
-    return kept = { cam, width, height, x0, y0, w, h, zone, bx, by, spots, maps: CLASSES.map(() => new Float32Array(w * h)), sums: CLASSES.map(() => new Float32Array((w + 1) * (h + 1))), plain: new Uint8Array(w * h), glare: new Uint8Array(w * h), gold: new Float32Array(w * h), navy: new Float32Array(w * h), pale: new Float32Array(w * h), skip: new Uint8Array(w * h) };
+    return kept = { cam, width, height, x0, y0, w, h, zone, bx, by, spots, maps: CLASSES.map(() => new Float32Array(w * h)), sums: CLASSES.map(() => new Float32Array((w + 1) * (h + 1))), plain: new Uint8Array(w * h), glare: new Uint8Array(w * h), deep: new Uint8Array(w * h), gold: new Float32Array(w * h), navy: new Float32Array(w * h), pale: new Float32Array(w * h), skip: new Uint8Array(w * h) };
   }
 
   // Is a player over the table? Anything that is not cloth, comes in over a cushion and is too
@@ -560,16 +591,19 @@
     if (!view) return { balls: [], error: 'The table is too small in this image.' };
     const cloth = fitCloth(img, cam);
     if (!cloth) return { balls: [], error: 'Could not find even cloth inside the corners.' };
-    const { x0, y0, w, h, zone, bx, by, maps, plain, glare, skip, gold, navy, pale } = view, wb = balance(cloth.base), bright = cloth.base[0] + cloth.base[1] + cloth.base[2] > 530 ? 1.08 : 1.13, [cr, cg, cb] = cloth.coef;
+    const { x0, y0, w, h, zone, bx, by, maps, plain, glare, skip, gold, navy, pale, deep } = view, wb = balance(cloth.base), bright = cloth.base[0] + cloth.base[1] + cloth.base[2] > 530 ? 1.08 : 1.13, [cr, cg, cb] = cloth.coef;
     const [tr, tg, tb] = cloth.base, blue = tb > tr * 1.8 && tb > 1.08 * tg && tg > 1.25 * tr, TESTS = blue ? cam.top ? TOP_TESTS : BLUE_TESTS : GREY_TESTS;
-    for (const m of [...maps, plain, glare, gold, navy, pale]) m.fill(0);
+    for (const m of [...maps, plain, glare, gold, navy, pale, deep]) m.fill(0);
+    // The hue of blue cloth. What it mirrors in a ball has the same one, a blue ball or stripe does not.
+    const own = 60 * (tr - tg) / Math.max(1, tb - Math.min(tr, tg)) + 240;
+    const veil = shade(img, view, cloth);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, k = 4 * ((y + y0) * width + x + x0);
       skip[i] = zone[i] ? 0 : 1;
       if (!zone[i]) continue;
       if (covered && covered[k >> 2]) { skip[i] = 1; continue; }
-      const p = bx[i], q = by[i], pp = p * p, pq = p * q, qq = q * q;
-      const a = cr[0] + cr[1] * p + cr[2] * q + cr[3] * pp + cr[4] * pq + cr[5] * qq, b = cg[0] + cg[1] * p + cg[2] * q + cg[3] * pp + cg[4] * pq + cg[5] * qq, c = cb[0] + cb[1] * p + cb[2] * q + cb[3] * pp + cb[4] * pq + cb[5] * qq;
+      const p = bx[i], q = by[i], pp = p * p, pq = p * q, qq = q * q, dim = veil[y];
+      const a = dim * (cr[0] + cr[1] * p + cr[2] * q + cr[3] * pp + cr[4] * pq + cr[5] * qq), b = dim * (cg[0] + cg[1] * p + cg[2] * q + cg[3] * pp + cg[4] * pq + cg[5] * qq), c = dim * (cb[0] + cb[1] * p + cb[2] * q + cb[3] * pp + cb[4] * pq + cb[5] * qq);
       const r0 = data[k], g0 = data[k + 1], b0 = data[k + 2], sum = r0 + g0 + b0 || 1, all = Math.max(1, a + b + c);
       const dr = r0 / sum - a / all, dg = g0 / sum - b / all, db = b0 / sum - c / all, diff = 2 * Math.sqrt(dr * dr + dg * dg + db * db), light = sum / all;
       if (diff < 0.07 && light > 0.42 && light < bright) { plain[i] = 1; continue; }
@@ -579,9 +613,14 @@
       const h1 = !span ? 0 : max === r ? (60 * (g - bl) / span + 360) % 360 : max === g ? 60 * (bl - r) / span + 120 : 60 * (r - g) / span + 240, h2 = h1 > 325 ? h1 - 360 : h1, hue = h2;
       if (blue && zone[i] === 2 && v < 0.8 && s > 0.6 && hue > 194 && hue < 240) { skip[i] = navy[i] = 1; continue; }     // a blue cushion in shade looks like the 2
       gold[i] = blue ? Math.max(GOLD(hue, s, v) * ramp(s, 0.46, 0.56), near(hue, 26, 62, 3) * ramp(s, 0.5, 0.6) * ramp(v, 0.65, 0.8)) : GOLD(hue, s, v);
-      navy[i] = NAVY(hue, s, v); pale[i] = PALE(hue, s, v);
+      navy[i] = cam.top && !blue && hue > 225 ? near(hue, 225, 232, 3) * NAVY(224, s, v) : NAVY(hue, s, v); pale[i] = PALE(hue, s, v);
+      if (blue && hue > own + 4 && hue < 235 && s > 0.6 && v < 1) deep[i] = 1;
+      // In a bright picture from above the blue of the 2 and the 10 is about as light as the cloth.
+      const vivid = blue && cam.top ? near(hue, own + 9, 236, 2) * ramp(s, 0.7, 0.8) * near(v, 0.7, 0.96, 0.05) : 0;
+      if (vivid > navy[i]) navy[i] = vivid;
       if (s < 0.3 && v > 1.12) glare[i] = 1;
       for (let c2 = 0; c2 < N; c2++) { const q = TESTS[c2](c2 === FIVE && hue < 0 ? hue + 360 : hue, s, v); if (q) maps[c2][i] = q; }
+      if (vivid > maps[TWO][i]) maps[TWO][i] = vivid;
     }
 
     const over = reaching(view, cam.ballRadius(W / 2, L / 2));
@@ -598,13 +637,13 @@
     function shares(u, v, r, whole) {
       const inside = new Float64Array(N), around = new Float64Array(N);
       const far = v < farEdge + 0.8 * r;     // against the far cushion
-      let n = 0, m = 0, beyond = 0, bed = 0, cloth1 = 0, cloth2 = 0, shiny = 0, golden = 0, dark = 0, ends = 0, edge = 0, on = null, rim = 0, rims = 0, core = 0, t = -1;
+      let n = 0, m = 0, beyond = 0, bed = 0, cloth1 = 0, cloth2 = 0, shiny = 0, golden = 0, dark = 0, ends = 0, edge = 0, on = null, rim = 0, rims = 0, core = 0, blues = 0, tips = 0, t = -1;
       for (const [a, b] of DISC) {
         const x = Math.floor(u + a * r), y = Math.floor(v + b * r), i = y * w + x; t++;
         if (x < 0 || y < 0 || x >= w || y >= h || skip[i] === 1 || (skip[i] && !whole)) continue;
         if (RIM[t]) { rims++; rim += maps[EIGHT][i]; }
         if (CORE[t]) core += maps[EIGHT][i];
-        n++; bed += zone[i] === 1; cloth1 += plain[i]; shiny += glare[i]; golden += gold[i]; dark += navy[i]; ends += pale[i]; for (let c = 0; c < N; c++) inside[c] += maps[c][i];
+        n++; bed += zone[i] === 1; blues += deep[i]; if (OUTER[t]) tips += pale[i]; cloth1 += plain[i]; shiny += glare[i]; golden += gold[i]; dark += navy[i]; ends += pale[i]; for (let c = 0; c < N; c++) inside[c] += maps[c][i];
       }
       let ring = RING;
       if (cam.top) {
@@ -633,7 +672,7 @@
         m++; cloth2 += plain[i];
       }
       for (let c = 0; c < N; c++) { inside[c] /= n || 1; around[c] /= m || 1; if (edge > 4) around[c] = Math.max(around[c], on[c] / edge); }
-      return { inside, around, seen: n / DISC.length, bed: bed / DISC.length, open: m ? cloth2 / m : 1, wide: cloth2 / (far ? Math.max(m, 10) : RING.length), plain: n ? cloth1 / n : 1, shiny: n ? shiny / n : 0, gold: n ? golden / n : 0, navy: n ? dark / n : 0, pale: n ? ends / n : 0, beyond: beyond / RING.length, rim: rims ? rim / rims : 0, core: core / CORES };
+      return { inside, around, seen: n / DISC.length, bed: bed / DISC.length, open: m ? cloth2 / m : 1, wide: cloth2 / (far ? Math.max(m, 10) : RING.length), plain: n ? cloth1 / n : 1, shiny: n ? shiny / n : 0, gold: n ? golden / n : 0, navy: n ? dark / n : 0, pale: n ? ends / n : 0, beyond: beyond / RING.length, rim: rims ? rim / rims : 0, core: core / CORES, deep: n ? blues / n : 0, tips: tips / OUTERS };
     }
     // How well a disc is one certain ball, 0..1.
     function suits(q, name) {
@@ -645,8 +684,9 @@
         // The 1 has black too, but only in its number, and a little shade underneath.
         return Math.max(dark * mix(gold, 1) * Math.max(ramp(q.rim, 0.03, 0.1), ramp(body, 0.12, 0.22)), light * mix(gold, pale - 0.12)) - 0.6 * Math.max(b[EIGHT], b[ONE], pale > body ? b[WHITE] : 0);
       }
-      // The 2 is as blue but has no more white than its number, and the cue ball has no blue.
-      if (name === 'ten') return Math.min(1, 1.15 * (q.navy + q.pale)) * ramp(q.navy, 0.08, 0.17) * ramp(q.pale, 0.14, 0.21) - 0.6 * Math.max(b[I('two')], b[WHITE]) - 2 * Math.max(0, q.gold - 0.04) - 2 * Math.max(0, a[EIGHT] - 0.35) - 1.5 * Math.max(0, a[FIVE] - 0.1) - (0.4 + 1.6 * ramp(q.pale, 0.36, 0.26)) * Math.max(0, (q.beyond || 0) - 0.05);
+      // The 2 is as blue but has no more white than its number, which hardly reaches the edge, and the cue
+      // ball has no blue.
+      if (name === 'ten') return Math.min(1, 1.15 * (q.navy + q.pale)) * ramp(q.navy, 0.08, 0.17) * ramp(Math.max(q.pale, blue ? 1.15 * q.tips - 0.02 : 0), 0.14, 0.21) - 0.6 * Math.max(b[I('two')], b[WHITE]) - 2 * Math.max(0, q.gold - 0.04) - 2 * Math.max(0, a[EIGHT] - 0.35) - (blue ? 2.5 * Math.max(0, q.navy - 0.64) : 0) - 1.5 * Math.max(0, a[FIVE] - 0.1) - (0.4 + 1.6 * ramp(q.pale, 0.36, 0.26)) * Math.max(0, (q.beyond || 0) - 0.05);
       const c = I(name), own = a[c] + (c === WHITE ? 0 : Math.min(0.22, 0.8 * Math.max(q.shiny, a[WHITE]))) + (c === WHITE || c === EIGHT ? 0 : 0.35 * Math.min(0.3, a[EIGHT]));
       let s = Math.min(1, own) - 0.7 * b[c];
       // Blue cloth is mirrored in its edge, and in most of a small one far away. Only the middle is black
@@ -654,7 +694,7 @@
       if (blue && name === 'eight') s = Math.max(s + ramp(a[EIGHT], 0.35, 0.45) * Math.min(0.2, 0.5 * q.navy), Math.min(0.7, s + (cam.top ? 0 : 1) * ramp(q.core || 0, 0.25, 0.4) * ramp(q.navy + a[EIGHT], 0.75, 0.95) * ramp(q.pale, 0.16, 0.08) * ramp(a[I('six')], 0.12, 0.04) * ramp(a[FIVE], 0.2, 0.12) * 0.35));
       if (name === 'one') s -= 4 * Math.max(0, q.rim - 0.03) + 2.5 * Math.max(0, a[EIGHT] - 0.06) + 1.5 * Math.max(0, a[WHITE] - 0.25);
       if (name === 'white') s -= 1.5 * Math.max(0, q.navy - 0.1) + (blue ? 2.5 * Math.max(0, q.gold - 0.06) : 0);
-      if (name === 'two') s -= 1.5 * Math.max(0, q.pale - 0.15) + (blue && !cam.top ? 0.4 * ramp(q.core || 0, 0.35, 0.65) : 0);
+      if (name === 'two') s -= 1.5 * Math.max(0, q.pale - 0.15, blue ? q.tips - 0.1 : 0) + (blue && !cam.top ? 0.4 * ramp(q.core || 0, 0.35, 0.65) : 0);
       if (name === 'eight') s -= 2 * Math.max(0, q.gold - 0.05) + 0.6 * b[c];     // a sleeve or glove goes on beside it
       return s;
     }
@@ -701,7 +741,10 @@
       if (all.length > 2) memory.edge = memory.edge === undefined ? all[all.length >> 1] : memory.edge + 0.2 * (all[all.length >> 1] - memory.edge);
       if (memory.edge < 0.5) halo = 2.4;
     }
-    for (const f of found) { centre(f); f.open = shares(f.u, f.v, f.r).open; f.rank = f.s + 0.8 * f.round - (blue && f.name === 'two' && mouth(f) ? 0.2 : 0); }
+    for (const f of found) { centre(f); const q = shares(f.u, f.v, f.r); f.open = q.open; f.deep = q.deep; if (blue && f.name === 'ten') { const b = outlined(f); f.deep = shares(b.u, b.v, f.r).deep; } f.rank = f.s + 0.8 * f.round - (blue && f.name === 'two' && mouth(f) ? 0.2 : 0); }
+    // The cue ball mirrors blue cloth below and then looks like the 10, as do white letters laid over the
+    // picture. So one that shows the stripe itself comes first, and without any only the white end is seen.
+    if (blue && found.some(f => f.name === 'ten' && f.deep > 0.15 && f.s > 0.55 && f.round > 0.75 && !mouth(f))) for (const f of found) if (f.name === 'ten') f.rank -= 0.6 * ramp(f.deep, 0.13, 0.08);
     found.sort((a, b) => b.rank - a.rank);
     const balls = [], taken = [];
     // On blue cloth a white ball and its shadow look like the 10, and the 10 and its shadow like
@@ -711,7 +754,8 @@
       const n = b.name || b.colour;
       return (n === 'white' || n === 'nine' || (n === 'ten' && f.name === 'two')) && b.v < f.v && Math.hypot(b.u - f.u, b.v - f.v) < (n === 'ten' ? 1.1 : 1.4) * f.r && whole(shares(b.u, b.v, b.r, true), n);
     });
-    for (const f of found.filter(f => f.name === 'ten' && shaded(f, found.filter(b => b.name !== 'ten' && b.s > 0.55 && b.round > Math.max(0.75, f.round - 0.04))))) found.splice(found.indexOf(f), 1);
+    const passed = [];
+    for (const f of found.filter(f => f.name === 'ten' && shaded(f, found.filter(b => b.name !== 'ten' && b.s > 0.55 && b.round > Math.max(0.75, f.round - 0.04))))) { found.splice(found.indexOf(f), 1); passed.push(f); }
     // A ball lies on open cloth, or against other balls; what only looks like one is mostly part
     // of a player. So those in the open come first, then the ones that touch them.
     for (const touching of [false, true, true]) for (let f of found) {
@@ -726,7 +770,7 @@
       if (shaded(f, balls) || (f.name === 'ten' && f.round < 0.62)) continue;
       // The 8 can hardly be told from the shaded cushion behind it: only its lower part shows.
       const low = (f.name === 'eight' || (blue && f.name === 'two')) && f.v < farEdge && f.s > 0.8 && q.wide > 0.7 && !mouth(f);
-      if (q.seen < (low ? 0.24 : f.y < 70 ? 0.36 : 0.45) || ((f.name === 'eight' || f.name === 'white' || (blue && f.name === 'two')) && mouth(f) && q.bed < 0.55) || (f.name === 'eight' && q.wide < 0.4) || suits(q, f.name) < least(f) || q.open < (touching && balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 2.5 * R) ? 0.25 : 0.5)) continue;
+      if (q.seen < (low ? 0.24 : f.y < 70 ? 0.36 : 0.45) || ((f.name === 'eight' || f.name === 'white' || (f.name === 'five' && f.s < 0.65) || (blue && f.name === 'two')) && mouth(f) && q.bed < 0.55) || (f.name === 'eight' && q.wide < 0.4) || suits(q, f.name) < least(f) || q.open < (touching && balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 2.5 * R) ? 0.25 : 0.5)) continue;
       if (strip(f)) continue;
       // In front of another ball it would hide that one, and not the other way round: else it
       // is the shadow of that ball.
@@ -742,7 +786,7 @@
     for (let i = 0; i < w * h; i++) if (skip[i] === 2) skip[i] = 0;
     yellows();
     together();
-    for (const b of balls.filter(b => shaded({ name: b.colour, u: b.u, v: b.v, r: b.r }, balls))) balls.splice(balls.indexOf(b), 1);
+    for (const b of balls.filter(b => !b.sure && shaded({ name: b.colour, u: b.u, v: b.v, r: b.r }, balls) || (b.colour === 'ten' && b.score < 0.3 && b.seen > 0.9 && balls.some(d => d.colour === 'two' && Math.hypot(d.u - b.u, d.v - b.v) < 1.2 * b.r)))) balls.splice(balls.indexOf(b), 1);
     // The 10 seen from one end is all white. In a match where its stripe was seen before, that is
     // the only white ball left next to the cue ball and the 9.
     if (balls.some(b => b.colour === 'ten')) memory.ten = Math.min(6, (memory.ten || 0) + 1);
@@ -750,7 +794,13 @@
       const f = found.find(f => f.name === 'white' && f.round > 0.88 && f.open > 0.9 && f.s > 0.42 && !mouth(f) && !balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 2.5 * R));
       if (f) { const b = outlined(f); balls.push({ colour: 'ten', ...held(b), u: b.u, v: b.v, r: f.r, score: f.s, round: f.round, part: false, strong: 0, seen: 1 }); }
     }
+    // A 10 that was passed over as a cue ball, while the cue ball is somewhere else.
+    if (blue && !balls.some(b => b.colour === 'ten') && balls.some(b => b.colour === 'white' && b.round > 0.75)) {
+      const f = passed.find(f => f.s > 0.7 && f.round > 0.75 && f.open > 0.9 && !over.onHand(f.u, f.v, f.r) && !mouth(f) && !balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 2.2 * R));
+      if (f) { const b = outlined(f); balls.push({ colour: 'ten', ...held(b), u: b.u, v: b.v, r: f.r, score: f.s, round: f.round, part: false, strong: 0, seen: 1 }); }
+    }
     nameSet();
+    stripes();
     nameRosy(balls.filter(b => b.colour === 'rosy'));
     exact();
 
@@ -786,12 +836,12 @@
       const sample = (d, all) => {
         const front = cam.top ? [] : all.filter(o => near(o, d, 2.3) && o.v > d.v), others = all.filter(o => near(o, d, 2.6)), inside = new Float64Array(N);
         const hidden = (x, y, list, k) => list.some(o => (x - o.u) ** 2 + (y - o.v) ** 2 < (k * o.r) ** 2);
-        let n = 0, m = 0, cloth1 = 0, shiny = 0, golden = 0, dark = 0, ends = 0, rim = 0, rims = 0, free = 0, open = 0, beyond = 0, t = -1;
+        let n = 0, m = 0, cloth1 = 0, shiny = 0, golden = 0, dark = 0, ends = 0, rim = 0, rims = 0, tips = 0, free = 0, open = 0, beyond = 0, t = -1;
         for (const [a, b] of DISC) {
           const x = d.u + a * d.r, y = d.v + b * d.r, p = Math.floor(x), q = Math.floor(y), i = q * w + p; t++;
           if (p < 0 || q < 0 || p >= w || q >= h) continue;
           m++; if (skip[i] || hidden(x, y, front, 1)) continue;
-          n++; cloth1 += plain[i]; shiny += glare[i]; golden += gold[i]; dark += navy[i]; ends += pale[i]; if (RIM[t]) { rims++; rim += maps[EIGHT][i]; }
+          n++; cloth1 += plain[i]; shiny += glare[i]; golden += gold[i]; dark += navy[i]; ends += pale[i]; if (OUTER[t]) tips += pale[i]; if (RIM[t]) { rims++; rim += maps[EIGHT][i]; }
           for (let c = 0; c < N; c++) inside[c] += maps[c][i];
         }
         if (n < 0.28 * DISC.length) return null;
@@ -803,7 +853,7 @@
           free++; open += plain[i];
         }
         for (let c = 0; c < N; c++) inside[c] /= n;
-        return { inside, around: NONE, plain: cloth1 / n, shiny: shiny / n, gold: golden / n, navy: dark / n, pale: ends / n, beyond: beyond / RING.length, rim: rims ? rim / rims : 0, part: n / DISC.length, edge: (open - 0.7 * free) / RING.length };
+        return { inside, around: NONE, plain: cloth1 / n, shiny: shiny / n, gold: golden / n, navy: dark / n, pale: ends / n, tips: tips / OUTERS, beyond: beyond / RING.length, rim: rims ? rim / rims : 0, part: n / DISC.length, edge: (open - 0.7 * free) / RING.length };
       };
       // How well it fits, more for a ball of which more can be seen.
       const value = (q, name) => q ? q.part * (Math.min(1, suits(q, name)) - 0.45 - 2 * q.plain) + 0.5 * q.edge : 0;
@@ -880,6 +930,8 @@
           if (shaded(f, list)) continue;
           // The balls it could take the place of, or push aside.
           const hit = list.filter(d => clash(d, f)), same = list.filter(d => d.name === f.name).length < TWICE(f.name) ? [] : list.filter(d => d.name === f.name && !hit.includes(d));
+          // Without any of its stripe in sight a 10 does not take the place of the cue ball.
+          if (blue && f.name === 'ten' && hit.some(d => d.name === 'white') && shares(f.u, f.v, f.r).deep < 0.1) continue;
           // One that is clearly a ball where it is stays there.
           if (same.length > 1 || same.some(d => worth(d, list) > 0.3)) continue;
           const around = list.filter(d => near(d, f, 3) || same.includes(d)), area = [...around, f], others = list.filter(d => !around.includes(d));
@@ -904,17 +956,52 @@
         if (!better) break;
         list = better.list;
       }
+      // Blue of its own, not the cloth mirrored or in shade.
+      const own = d => !blue || shares(d.u, d.v, d.r).deep > 0.13;
+      // The cue ball against a 9 or a 10: white next to white, which easily passes for one ball, and
+      // adding a ball at a time does not get there. So try the two of them together.
+      if (!cam.top) for (const name of ['nine', 'ten']) {
+        const seeds = list.filter(d => d.name === 'white' || d.name === name || (d.name === 'one' && name === 'nine') || (d.name === 'two' && name === 'ten'));
+        for (const kind of ['white', name]) for (const f of found.filter(f => f.name === kind && f.s > 0.6 && f.round > 0.6 && !strip(f) && !mouth(f) && !over.onHand(f.u, f.v, f.r)).slice(0, 2)) if (!seeds.some(d => near(d, f, 0.8))) seeds.push({ name: f.name, u: f.u, v: f.v, r: f.r, x: f.x, y: f.y });
+        let best = null;
+        for (const d of seeds) {
+          const tries = [];
+          for (let k = 0; k < 12; k++) for (const [s, t] of [[0, 1], [-1, 0], [-0.5, 0.5]]) {
+            const a = Math.PI * k / 6, at = (name, m) => { const x = d.x + m * 2 * R * Math.cos(a), y = d.y + m * 2 * R * Math.sin(a), [u, v] = cam.project(x, y, R); return { name, x, y, u: u - x0, v: v - y0, r: cam.ballRadius(x, y) }; };
+            const pair = [at('white', s), at(name, t)];
+            if (pair.some(p => !lies(p.u, p.v) || over.onHand(p.u, p.v, p.r) || mouth(p))) continue;
+            // What they take the place of; a ball of that name elsewhere goes only if it is a poor one.
+            const gone = list.filter(o => pair.some(p => clash(p, o) || p.name === o.name || (o.name === 'eight' && near(p, o, 1.2) && worth(o, list) < 0.3)));      // nor is their shadow an 8
+            // A good one may have the wrong number: the 1 for the 9, the 2 or the 10 for each other.
+            const far = gone.filter(o => !pair.some(p => near(p, o, 1.5)) && worth(o, list) > 0.3), other = { nine: 'one', ten: 'two', white: 'ten' };
+            if (far.some(o => pair.some(p => p.name === other[o.name]) || list.some(b => b.name === other[o.name] && !pair.some(p => near(p, b, 1.5))))) continue;
+            const named = far.map(o => ({ ...o, name: other[o.name], old: null }));
+            if (named.some(o => worth(o, [...list.filter(b => !gone.includes(b)), ...named, ...pair]) < 0.1)) continue;
+            const around = list.filter(o => gone.includes(o) || pair.some(p => near(p, o, 3))), rest = [...around.filter(o => !gone.includes(o)), ...named], all = [...rest, ...pair], area = [...around, ...pair];
+            tries.push({ around, all, area, pair, s: total(all, area) - (around.length ? total(around, area) : -left(area, [])) });
+          }
+          tries.sort((a, b) => b.s - a.s);
+          for (const t of tries.slice(0, 3)) {
+            if (t.s < -0.5) break;
+            const r = shift(t.all, t.pair, t.area), gain = r.s - (t.around.length ? total(t.around, t.area) : -left(t.area, []));
+            if (gain > PAIR && (!best || gain > best.gain) && t.pair.every(d => { const q = sample(d, r.all); return q && !strip(d) && q.plain < 0.2 && value(q, d.name) > 0.05 && sides(d, r.all) > SIDE && (d.name !== 'ten' || own(d)); })) best = { gain, list: [...list.filter(o => !t.around.includes(o)), ...r.all] };
+          }
+        }
+        if (best) list = best.list;
+      }
       // The 1 and the 9 may have got each other's place, as may the 9 and the 8.
       for (const [p, q] of [['one', 'nine'], ['eight', 'nine'], ['two', 'ten']]) {
         const a = list.find(d => d.name === p), b = list.find(d => d.name === q); if (!a || !b) continue;
         const next = list.map(d => d === a ? { ...a, name: q, old: null } : d === b ? { ...b, name: p, old: null } : d), gain = next.reduce((s, d, i) => s + worth(d, next) - worth(list[i], list), 0);
         if (gain > 0.1) list = next;
       }
+      // A 10 that shows both blue and white of its own next to the cue ball is not the shadow of that.
+      for (const d of list) if (d.name === 'ten' && list.some(o => o.name === 'white' && o.v < d.v && near(o, d, 1.5))) { const q = sample(d, list); d.sure = q && Math.min(q.navy, q.pale) > OWN && value(q, 'ten') > 0.28 && own(d) && !list.some(o => o.name === 'white' && near(o, d, 1)); if (d.old) d.old.sure = d.sure; }
       if (list === discs) return;
       balls.splice(0, balls.length, ...list.map(d => {
         if (d.old && d.u === d.old.u && d.v === d.old.v) return d.old;
         const q = shares(d.u, d.v, d.r);
-        return { colour: d.name, ...held(d), u: d.u, v: d.v, r: d.r, score: suits(q, d.name), round: round(d.u, d.v, d.r), part: worth(d, list) < 0.25, strong: d.name === 'rosy' ? strength(d.u, d.v, d.r) : d.name === 'seven' ? light(d.u, d.v, d.r) : 0, seen: q.seen };
+        return { colour: d.name, sure: d.sure, ...held(d), u: d.u, v: d.v, r: d.r, score: suits(q, d.name), round: round(d.u, d.v, d.r), part: worth(d, list) < 0.25, strong: d.name === 'rosy' ? strength(d.u, d.v, d.r) : d.name === 'seven' ? light(d.u, d.v, d.r) : 0, seen: q.seen };
       }));
     }
 
@@ -936,9 +1023,27 @@
         const x = Math.floor(u + a * r * 0.8), y = Math.floor(v + b * r * 0.8), i = y * w + x;
         if (x < 0 || y < 0 || x >= w || y >= h || skip[i] || maps[I('seven')][i] < 0.3) continue;
         const k = 4 * ((y + y0) * width + x + x0), p = bx[i], q = by[i];
-        all.push(Math.max(data[k], data[k + 1], data[k + 2]) / (cam.top ? cb[0] + cb[1] * p + cb[2] * q + cb[3] * p * p + cb[4] * p * q + cb[5] * q * q : most));
+        all.push(Math.max(data[k], data[k + 1], data[k + 2]) / (cam.top ? cb[0] + cb[1] * p + cb[2] * q + cb[3] * p * p + cb[4] * p * q + cb[5] * q * q : most) / (cam.top ? veil[y] : 1));
       }
       return all.sort((a, b) => a - b)[all.length >> 1] || 0;
+    }
+    // The 1 has no stripe, so next to the 9 it is the one that shows more yellow. And black in a yellow
+    // ball is only a stripe in the set made for television: in the others the 9 is white there, and what
+    // is dark is the number of the 1, or shade.
+    function stripes() {
+      const one = balls.find(b => b.colour === 'one'), nine = balls.find(b => b.colour === 'nine'); if (!nine) return;
+      const q = shares(nine.u, nine.v, nine.r), p = one && shares(one.u, one.v, one.r), white = memory.usual > 0, other = s => s.pale + (white ? 0 : s.inside[EIGHT]);
+      // One ball taken for both of them: two that touch are further apart than that, even one behind the other.
+      if (one && Math.hypot(one.u - nine.u, one.v - nine.v) < 0.95 * nine.r) { balls.splice(balls.indexOf(white && q.pale < 0.12 ? nine : one.score < nine.score ? one : nine), 1); return; }
+      if (p ? q.gold > p.gold + 0.05 && other(p) > other(q) + 0.05 : white && q.gold > 0.5 && q.pale < 0.12) { nine.colour = 'one'; if (one) one.colour = 'nine'; }
+      // The other yellow ball may have been passed over, as the name it got was taken.
+      const rest = ['one', 'nine'].filter(n => !balls.some(b => b.colour === n));
+      if (!white || rest.length !== 1) return;
+      const f = found.find(f => {
+        if ((f.name !== 'one' && f.name !== 'nine') || f.s < 0.55 || f.round < 0.78 || f.open < 0.6 || over.onHand(f.u, f.v, f.r) || mouth(f) || balls.some(b => Math.hypot(b.x - f.x, b.y - f.y) < 1.95 * R)) return false;
+        const s = shares(f.u, f.v, f.r); return rest[0] === 'one' ? s.gold > 0.5 && s.pale < 0.12 : s.gold > 0.2 && s.pale > 0.2;
+      });
+      if (f) { const b = outlined(f); balls.push({ colour: rest[0], ...held(b), u: b.u, v: b.v, r: f.r, score: f.s, round: f.round, part: false, strong: 0, seen: 1 }); }
     }
     // Three sets of balls are in use. In the usual one the 4 is purple and the 5 orange, in the one
     // made for television the 4 is pink and the 5 purple, and in the third they are pink and
@@ -947,7 +1052,7 @@
       const drop = b => balls.splice(balls.indexOf(b), 1), two = balls.filter(b => b.colour === 'seven').sort((a, b) => b.strong - a.strong);
       let orange = null;
       if (two.length === 2) {
-        if (cam.top ? two.every(b => b.round > 0.78) : two[0].strong - two[1].strong > 0.2 && two[0].strong > 0.7 && (blue || two.every(b => b.round > 0.85))) orange = two[0];
+        if (cam.top ? two.every(b => b.round > 0.78) : (blue && two.every(b => b.round > 0.78 && b.score > 0.5)) || two[0].strong - two[1].strong > 0.2 && two[0].strong > 0.7 && (blue || two.every(b => b.round > 0.85))) orange = two[0];
         else drop(two[0].score > two[1].score ? two[1] : two[0]);
       } else if (two.length && two[0].strong > 0.8 && (blue || memory.usual > 2) && (!cam.top || two[0].strong > 0.95)) orange = two[0];
       const pink = balls.filter(b => b.colour === 'rosy').length === 2;
